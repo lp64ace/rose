@@ -27,7 +27,7 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 
 if(WIN32)
 	# Use hardcoded paths or find_package to find externals
-	option(WITH_WINDOWS_FIND_MODULES "Use find_package to locate libraries" OFF)
+	option(WITH_WINDOWS_FIND_MODULES "Use find_package to locate libraries" ON)
 	mark_as_advanced(WITH_WINDOWS_FIND_MODULES)
 
 	option(WINDOWS_PYTHON_DEBUG "Include the files needed for debugging python scripts with visual studio 2017+." OFF)
@@ -65,7 +65,7 @@ if(UNIX)
 endif()
 
 # Turned off by default so that we can Debug without having to worry about multi-threading!
-option(WITH_TBB "Enable multi-threading. TBB is also required for features such as Cycles, OpenVDB and USD." OFF)
+option(WITH_TBB "Enable multi-threading. TBB is also required for features such as Cycles, OpenVDB and USD." ON)
 mark_as_advanced(WITH_TBB)
 
 # ----------------------------------------------------------------------------
@@ -96,7 +96,11 @@ if(ROSE_BUILD_X11)
 endif()
 
 if(WITH_TBB)
-	add_definitions(-DWITH_TBB)
+	if (TBB_FOUND)
+		add_definitions(-DWITH_TBB)
+	else()
+		message(WARNING "Enable TBB failed (library not found)")
+	endif()
 endif()
 
 # -----------------------------------------------------------------------------

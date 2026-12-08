@@ -6,6 +6,8 @@
 
 #include "RNA_access.h"
 #include "RNA_define.h"
+#include "RNA_enum_types.h"
+#include "RNA_prototypes.h"
 
 #include "ED_screen.h"
 #include "UI_view2d.h"
@@ -1718,6 +1720,50 @@ static void SCREEN_OT_area_join(wmOperatorType *ot) {
 /** \} */
 
 /* -------------------------------------------------------------------- */
+/** \name Space Type Set or Cycle Operator
+ * \{ */
+
+ROSE_STATIC bool space_type_set_or_cycle_poll(rContext *C) {
+	ScrArea *area = CTX_wm_area(C);
+	return (area != NULL) && !ED_area_is_global(area);
+}
+
+ROSE_STATIC wmOperatorStatus space_type_set_or_cycle_exec(rContext *C, wmOperator *op) {
+	const int spacetype = RNA_enum_get(op->ptr, "space_type");
+
+	Screen *screen = CTX_wm_screen(C);
+	ScrArea *area = CTX_wm_area(C);
+	PointerRNA ptr = RNA_pointer_create_discrete(&screen->id, &RNA_Area, area);
+	PropertyRNA *prop_type = RNA_struct_find_property(&ptr, "type");
+	PropertyRNA *prop_ui_type = RNA_struct_find_property(&ptr, "ui_type");
+
+	if (area->spacetype != spacetype) {
+		RNA_property_enum_set(&ptr, prop_type, spacetype);
+		RNA_property_update(C, &ptr, prop_type);
+	}
+
+	return OPERATOR_FINISHED;
+}
+
+ROSE_STATIC void SCREEN_OT_space_type_set_or_cycle(wmOperatorType *ot) {
+	/* identifiers */
+	ot->name = "Cycle Space Type Set";
+	ot->description = "Set the space type or cycle subtype";
+	ot->idname = "SCREEN_OT_space_type_set_or_cycle";
+
+	/* API callbacks. */
+	ot->exec = space_type_set_or_cycle_exec;
+	ot->poll = space_type_set_or_cycle_poll;
+
+	/* flags */
+	ot->flag = 0;
+
+	RNA_def_enum(ot->srna, "space_type", rna_enum_space_type_items, SPACE_EMPTY, "Type", "");
+}
+
+/** \} */
+
+/* -------------------------------------------------------------------- */
 /** \name Assigning Operator Types
  * \{ */
 
@@ -1726,6 +1772,7 @@ void ED_operatortypes_screen() {
 	WM_operatortype_append(SCREEN_OT_area_move);
 	WM_operatortype_append(SCREEN_OT_area_split);
 	WM_operatortype_append(SCREEN_OT_area_join);
+	WM_operatortype_append(SCREEN_OT_space_type_set_or_cycle);
 }
 
 /** \} */

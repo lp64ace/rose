@@ -13,6 +13,7 @@
 #include "KER_screen.h"
 
 #include "LIB_ghash.h"
+#include "LIB_hash.h"
 #include "LIB_listbase.h"
 #include "LIB_math_vector.h"
 #include "LIB_rect.h"
@@ -216,6 +217,274 @@ ROSE_STATIC void ui_popup_block_position(wmWindow *window, ARegion *butregion, u
 /** \} */
 
 /* -------------------------------------------------------------------- */
+/** \name Popup Menu Memory
+ *
+ * Support menu-memory, a feature that positions the cursor
+ * over the previously used menu item.
+ *
+ * \note This is stored for each unique menu title.
+ * \{ */
+
+static uint ui_popup_string_hash(const char *str, const bool use_sep) {
+	/* sometimes button contains hotkey, sometimes not, strip for proper compare */
+	const char *sep = (use_sep) ? strchr(str, UI_SEP_CHAR) : NULL;
+	return LIB_hash_string_ex(str, (sep) ? sep - str : -1);
+}
+
+uint ui_popup_menu_hash(const char *str) {
+	return LIB_hash_string(str);
+}
+
+/* but == nullptr read, otherwise set */
+static uiBut *ui_popup_menu_memory__internal(uiBlock *block, uiBut *but) {
+	static uint mem[256];
+	static bool first = true;
+
+	const uint hash = block->puphash;
+	const uint hash_mod = hash & 255;
+
+	if (first) {
+		/* init */
+		memset(mem, -1, sizeof(mem));
+		first = false;
+	}
+
+	if (but) {
+		/* set */
+		mem[hash_mod] = ui_popup_string_hash(but->str, but->flag & UI_HAS_SEP_CHAR);
+		return NULL;
+	}
+
+	/* get */
+	LISTBASE_FOREACH (uiBut *, but_iter, &block->buttons) {
+		/* Prevent labels (typically headings), from being returned in the case the text
+		 * happens to matches one of the menu items.
+		 * Skip separators too as checking them is redundant. */
+		if (ELEM(but_iter->type, UI_BTYPE_LABEL, UI_BTYPE_SEPR, UI_BTYPE_SEPR_LINE)) {
+			continue;
+		}
+		if (mem[hash_mod] == ui_popup_string_hash(but_iter->str, but_iter->flag & UI_HAS_SEP_CHAR)) {
+			return but_iter;
+		}
+	}
+
+	return NULL;
+}
+
+uiBut *ui_popup_menu_memory_get(uiBlock *block) {
+	return ui_popup_menu_memory__internal(block, NULL);
+}
+
+void ui_popup_menu_memory_set(uiBlock *block, uiBut *but) {
+	ui_popup_menu_memory__internal(block, but);
+}
+
+/** \} */
+
+/* -------------------------------------------------------------------- */
+/** \name Popup Menu with Callback or String
+ * \{ */
+
+typedef struct uiPopupMenu {
+	uiBlock *block;
+	uiLayout *layout;
+	uiBut *but;
+	ARegion *butregion;
+
+	/* Menu hash is created from this, to keep a memory of recently opened menus. */
+	const char *title;
+
+	int x;
+	int y;
+	bool popup;
+	bool slideout;
+
+	uiMenuCreateFunc menu_func;
+	void *arg;
+} uiPopupMenu;
+
+/**
+ * \param title: Optional. If set, it will be used to store recently opened menus so they can be
+ *               opened with the mouse over the last chosen entry again.
+ */
+static void ui_popup_menu_create_block(rContext *C, uiPopupMenu *pup, const char *title, const char *block_name) {
+	pup->block = UI_block_begin(C, NULL, block_name, UI_EMBOSS_PULLDOWN);
+
+	/* A title is only provided when a Menu has a label, this is not always the case, see e.g.
+	 * `VIEW3D_MT_edit_mesh_context_menu` -- this specifies its own label inside the draw function
+	 * depending on vertex/edge/face mode. We still want to flag the Block (but only insert into
+	 * the `puphash` if we have a title provided). Choosing an entry in a menu will still handle
+	 * `puphash` later (see `button_activate_exit`) though multiple menus without a label might fight
+	 * for the same storage of the menu memory. Using `idname` instead (or in combination with the
+	 * label) for the hash could be investigated to solve this. */
+	pup->block->flag |= UI_BLOCK_POPUP_MEMORY;
+	if (title && title[0] != '\0') {
+		pup->block->puphash = ui_popup_menu_hash(title);
+	}
+	pup->layout = UI_block_layout(pup->block, UI_LAYOUT_VERTICAL, ITEM_LAYOUT_COL, 0, 0, 200, UI_MENU_PADDING);
+}
+
+/**
+ * \param title: Optional. If set, it will be used to store recently opened menus so they can be
+ *               opened with the mouse over the last chosen entry again.
+ */
+static uiBlock *popup_block_func(rContext *C, uiPopupBlockHandle *handle, void *arg) {
+	uiPopupMenu *pup = (uiPopupMenu *)(arg);
+
+	int minwidth = 0;
+
+	if (!pup->layout) {
+		ui_popup_menu_create_block(C, pup, pup->title, __func__);
+
+		if (pup->menu_func) {
+			pup->block->handle = handle;
+			pup->menu_func(C, pup->layout, pup->arg);
+			pup->block->handle = NULL;
+		}
+
+		pup->layout = NULL;
+	}
+
+	/* Find block minimum width. */
+	if (minwidth) {
+	}
+	else if (pup->but) {
+		/* Minimum width to enforce. */
+		if (pup->but->drawstr[0] != '\0') {
+			minwidth = LIB_rctf_size_x(&pup->but->rect);
+		}
+		else {
+			/* For buttons with no text, use the minimum (typically icon only). */
+			minwidth = 9 * UI_UNIT_X;
+		}
+	}
+	else {
+		minwidth = 9 * UI_UNIT_X;
+	}
+
+	/* Find block direction. */
+	int direction;
+	if (pup->but) {
+		if (pup->block->direction != 0) {
+			/* allow overriding the direction from menu_func */
+			direction = pup->block->direction;
+		}
+		else {
+			direction = UI_DIR_DOWN;
+		}
+	}
+	else {
+		direction = UI_DIR_DOWN;
+	}
+
+	bool flip = (direction == UI_DIR_DOWN);
+
+	uiBlock *block = pup->block;
+
+	/* in some cases we create the block before the region,
+	 * so we set it delayed here if necessary */
+	if (!LIB_haslink(&handle->region->uiblocks, block)) {
+		UI_block_region_set(block, handle->region);
+	}
+
+	block->direction = direction;
+
+	UI_block_layout_resolve(block, NULL, NULL);
+
+	block->flag |= UI_BLOCK_MOVEMOUSE_QUIT;
+
+	if (pup->popup) {
+		int offset[2] = {0, 0};
+
+		uiBut *but_activate = NULL;
+		block->flag |= UI_BLOCK_LOOP;
+		block->direction = direction;
+
+		/* offset the mouse position, possibly based on earlier selection */
+		if (!handle->refresh) {
+			uiBut *bt;
+			if ((block->flag & UI_BLOCK_POPUP_MEMORY) && (bt = ui_popup_menu_memory_get(block))) {
+				/* position mouse on last clicked item, at 0.8*width of the
+				 * button, so it doesn't overlap the text too much, also note
+				 * the offset is negative because we are inverse moving the
+				 * block to be under the mouse */
+				offset[0] = -(bt->rect.xmin + 0.8f * LIB_rctf_size_x(&bt->rect));
+				offset[1] = -(bt->rect.ymin + 0.5f * UI_UNIT_Y);
+
+				if (ui_but_is_editable(bt)) {
+					but_activate = bt;
+				}
+			}
+			else {
+				/* position mouse at 0.8*width of the button and below the tile
+				 * on the first item */
+				offset[0] = 0;
+				LISTBASE_FOREACH (uiBut *, but_iter, &block->buttons) {
+					offset[0] = ROSE_MIN(offset[0], -(but_iter->rect.xmin + 0.8f * LIB_rctf_size_x(&but_iter->rect)));
+				}
+
+				offset[1] = 2.1 * UI_UNIT_Y;
+
+				LISTBASE_FOREACH(uiBut *, but_iter, &block->buttons) {
+					if (ui_but_is_editable(but_iter)) {
+						but_activate = but_iter;
+						break;
+					}
+				}
+			}
+			copy_v2_v2_int(handle->prev_bounds_offset, offset);
+		}
+		else {
+			copy_v2_v2_int(offset, handle->prev_bounds_offset);
+		}
+
+		/* in rare cases this is needed since moving the popup
+		 * to be within the window bounds may move it away from the mouse,
+		 * This ensures we set an item to be active. */
+		if (but_activate) {
+			ARegion *region = CTX_wm_region(C);
+			if (region && region->regiontype == RGN_TYPE_TOOLS && but_activate->block && (but_activate->block->flag & UI_BLOCK_POPUP_HOLD)) {
+				/* In Toolbars, highlight the button with select color. */
+				but_activate->flag |= UI_SELECT_DRAW;
+			}
+			// button_activate_over(C, handle->region, but_activate);
+		}
+
+		block->minbounds = minwidth;
+		UI_block_bounds_set_menu(block, 1, offset);
+	}
+	else {
+		/* for a header menu we set the direction automatic */
+		if (!pup->slideout && flip) {
+			ARegion *region = CTX_wm_region(C);
+			if (region) {
+				if (ELEM(region->regiontype, RGN_TYPE_HEADER, RGN_TYPE_FOOTER)) {
+					if (RGN_ALIGN_ENUM_FROM_MASK(region->alignment) == RGN_ALIGN_BOTTOM) {
+						block->direction = UI_DIR_UP;
+					}
+				}
+			}
+		}
+
+		block->minbounds = minwidth;
+		UI_block_bounds_set_text(block, 3.0f * UI_UNIT_X);
+	}
+
+	/* if menu slides out of other menu, override direction */
+	if (pup->slideout) {
+		block->direction = UI_DIR_RIGHT;
+	}
+
+	return pup->block;
+}
+
+static void popup_block_free_arg(void *pup) {
+	MEM_freeN((uiPopupMenu *)pup);
+}
+
+/** \} */
+
+/* -------------------------------------------------------------------- */
 /** \name Menu Block Creation
  * \{ */
 
@@ -223,6 +492,39 @@ ROSE_STATIC void ui_block_region_draw(rContext *C, ARegion *region) {
 	float back[4];
 	UI_GetThemeColor4fv(TH_BACK, back);
 	GPU_clear_color(back[0], back[1], back[2], back[3]);
+}
+
+ROSE_STATIC void ui_popup_block_clip(wmWindow *window, uiBlock *block) {
+	const float xmin_orig = block->rect.xmin;
+	const int margin = UI_SCREEN_MARGIN;
+
+	const int win_size[2] = {
+		WM_window_size_x(window),
+		WM_window_size_y(window),
+	};
+
+	/* shift to left if outside of view */
+	if (block->rect.xmax > win_size[0] - margin) {
+		const float xofs = win_size[0] - margin - block->rect.xmax;
+		block->rect.xmin += xofs;
+		block->rect.xmax += xofs;
+	}
+	/* shift menus to right if outside of view */
+	if (block->rect.xmin < margin) {
+		const float xofs = (margin - block->rect.xmin);
+		block->rect.xmin += xofs;
+		block->rect.xmax += xofs;
+	}
+
+	block->rect.ymin = ROSE_MAX(block->rect.ymin, margin);
+	block->rect.ymax = ROSE_MIN(block->rect.ymax, win_size[1] - UI_POPUP_MENU_TOP);
+
+	/* ensure menu items draw inside left/right boundary */
+	const float xofs = block->rect.xmin - xmin_orig;
+	LISTBASE_FOREACH(uiBut *, bt, &block->buttons) {
+		bt->rect.xmin += xofs;
+		bt->rect.xmax += xofs;
+	}
 }
 
 ROSE_STATIC void ui_popup_block_remove(rContext *C, uiPopupBlockHandle *handle) {
@@ -261,8 +563,13 @@ ROSE_STATIC void ui_popup_block_remove(rContext *C, uiPopupBlockHandle *handle) 
 }
 
 ROSE_STATIC uiBlock *ui_popup_block_refresh(rContext *C, uiPopupBlockHandle *handle, ARegion *butregion, uiBut *but) {
+	const int margin = 0.6 * WIDGET_UNIT;
 	wmWindow *window = CTX_wm_window(C);
 	ARegion *region = handle->region;
+
+	uiBlock *block_old = (uiBlock *)region->uiblocks.first;
+
+	handle->refresh = (block_old != NULL);
 
 	uiBlock *block = NULL;
 	if (!block) {
@@ -286,6 +593,13 @@ ROSE_STATIC uiBlock *ui_popup_block_refresh(rContext *C, uiPopupBlockHandle *han
 		block->handle = handle;
 	}
 
+	if (but == NULL) {
+		block->flag |= UI_BLOCK_POPUP;
+	}
+
+	block->flag |= UI_BLOCK_LOOP;
+	block->oldblock = NULL;
+
 	if (!block->closed) {
 		UI_block_end_ex(C, block, handle->popup_create_vars.event_xy, handle->popup_create_vars.event_xy);
 	}
@@ -294,10 +608,23 @@ ROSE_STATIC uiBlock *ui_popup_block_refresh(rContext *C, uiPopupBlockHandle *han
 		ui_popup_block_position(window, butregion, but, block);
 	}
 
-	region->winrct.xmin = block->rect.xmin;
-	region->winrct.xmax = block->rect.xmax;
-	region->winrct.ymin = block->rect.ymin;
-	region->winrct.ymax = block->rect.ymax;
+	 /* Add an offset to draw the popover arrow. */
+	if ((block->flag & UI_BLOCK_POPOVER) && ELEM(block->direction, UI_DIR_UP, UI_DIR_DOWN)) {
+		/* Keep sync with 'ui_draw_popover_back_impl'. */
+		const float unit_size = WIDGET_UNIT / block->aspect;
+		const float unit_half = unit_size * (block->direction == UI_DIR_DOWN ? 0.5 : -0.5);
+
+		UI_block_translate(block, 0, -unit_half);
+	}
+
+	/* clip block with window boundary */
+	ui_popup_block_clip(window, block);
+
+	/* region has to be bigger than the block, for shadow. */
+	region->winrct.xmin = block->rect.xmin - margin;
+	region->winrct.xmax = block->rect.xmax + margin;
+	region->winrct.ymin = block->rect.ymin - margin;
+	region->winrct.ymax = block->rect.ymax + margin;
 
 	switch (block->direction) {
 		case UI_DIR_LEFT: {
@@ -322,12 +649,22 @@ ROSE_STATIC uiBlock *ui_popup_block_refresh(rContext *C, uiPopupBlockHandle *han
 		} break;
 	}
 
+	handle->direction = block->direction;
+
 	UI_block_translate(block, -region->winrct.xmin, -region->winrct.ymin);
+
+	if (block_old) {
+		block->oldblock = block_old;
+		UI_blocklist_free_inactive(C, region);
+	}
 
 	ED_region_floating_init(region);
 	ED_region_update_rect(region);
 
 	WM_get_projection_matrix(block->winmat, &region->winrct);
+
+	ED_region_tag_redraw(region);
+	ED_region_update_rect(region);
 
 	return block;
 }
@@ -355,17 +692,21 @@ ROSE_STATIC void ui_block_region_refresh(rContext *C, ARegion *region) {
 	CTX_wm_area_set(C, prev_area);
 }
 
-uiPopupBlockHandle *ui_popup_block_create(rContext *C, ARegion *butregion, uiBut *but, uiBlockCreateFunc block_create_fn, uiBlockHandleCreateFunc handle_create_fn, void *arg) {
+uiPopupBlockHandle *ui_popup_block_create(rContext *C, ARegion *butregion, uiBut *but, uiBlockCreateFunc block_create_fn, uiBlockHandleCreateFunc handle_create_fn, void *arg, uiButtonArgNFree arg_free, const bool refresh) {
 	wmWindow *window = CTX_wm_window(C);
+
+	WM_cursor_set(window, WM_CURSOR_DEFAULT);
 
 	uiPopupBlockHandle *handle = MEM_callocN(sizeof(uiPopupBlockHandle), "uiPopupBlockHandle");
 
 	handle->context.area = CTX_wm_area(C);
 	handle->context.region = CTX_wm_region(C);
+	handle->context.refresh = refresh;
 
 	handle->popup_create_vars.block_create_func = block_create_fn;
 	handle->popup_create_vars.handle_create_func = handle_create_fn;
 	handle->popup_create_vars.arg = arg;
+	handle->popup_create_vars.arg_free_func = arg_free;
 	handle->popup_create_vars.but = but;
 	handle->popup_create_vars.butregion = but ? butregion : NULL;
 	copy_v2_v2_int(handle->popup_create_vars.event_xy, window->event_state->mouse_xy);
@@ -385,12 +726,70 @@ uiPopupBlockHandle *ui_popup_block_create(rContext *C, ARegion *butregion, uiBut
 	uiBlock *block = ui_popup_block_refresh(C, handle, butregion, but);
 	handle = block->handle;
 
-	WM_cursor_set(window, WM_CURSOR_DEFAULT);
+	return handle;
+}
+
+uiPopupBlockHandle *ui_popup_menu_create(rContext *C, ARegion *butregion, uiBut *but, uiMenuCreateFunc menu_func, void *arg) {
+	wmWindow *window = CTX_wm_window(C);
+
+	uiPopupMenu *pup = MEM_callocN(sizeof(uiPopupMenu), "uiPopupMenu");
+	pup->title = NULL;
+	pup->menu_func = menu_func;
+	pup->arg = arg;
+	if (but) {
+		pup->slideout = ui_block_is_menu(but->block);
+		pup->but = but;
+
+		if (but->type == UI_BTYPE_PULLDOWN) {
+		}
+	}
+
+	if (!but) {
+		pup->x = window->event_state->mouse_xy[0];
+		pup->y = window->event_state->mouse_xy[1];
+		pup->popup = true;
+	}
+
+	uiPopupBlockHandle *handle = ui_popup_block_create(C, butregion, but, NULL, popup_block_func, pup, popup_block_free_arg, false);
+
+	if (!but) {
+		handle->popup = true;
+
+		// ui_popup_handlers_add(C, &window->modalhandlers, handle, 0);
+		ROSE_assert_unreachable();
+		WM_event_add_mouse_move(window);
+	}
 
 	return handle;
 }
 
 void ui_popup_block_free(rContext *C, uiPopupBlockHandle *handle) {
+	bool is_submenu = false;
+
+	/* If this popup is created from a popover which does NOT have keep-open flag set,
+	 * then close the popover too. We could extend this to other popup types too. */
+	ARegion *region = handle->popup_create_vars.butregion;
+	if (region != NULL) {
+		LISTBASE_FOREACH(uiBlock *, block, &region->uiblocks) {
+			if (block->handle && (block->flag & UI_BLOCK_POPOVER) && (block->flag & UI_BLOCK_KEEP_OPEN) == 0) {
+				uiPopupBlockHandle *menu = block->handle;
+				menu->menuretval = RETURN_OK;
+			}
+
+			if (ui_block_is_menu(block)) {
+				is_submenu = true;
+			}
+		}
+	}
+
+	/* Clear the status bar text that is set when opening a menu. */
+	if (!is_submenu) {
+	}
+
+	if (handle->popup_create_vars.arg_free_func) {
+		handle->popup_create_vars.arg_free_func(handle->popup_create_vars.arg);
+	}
+
 	ui_popup_block_remove(C, handle);
 
 	MEM_freeN(handle);

@@ -165,6 +165,7 @@ typedef struct ScrArea {
 	int sizex;
 	int sizey;
 
+	int butspacetype;
 	int spacetype;
 	int flag;
 
@@ -353,7 +354,7 @@ enum {
 #define AREAGRID 4
 #define PIXELSIZE 1
 #define ICON_UNIT 16
-#define WIDGET_UNIT 24
+#define WIDGET_UNIT 20
 
 #define BORDERPADDING 3 * PIXELSIZE
 #define BORDERPADDING_GLOBAL 3 * PIXELSIZE
@@ -361,8 +362,8 @@ enum {
 #define AREAMINX (2 * WIDGET_UNIT * PIXELSIZE)
 #define UI_UNIT_X (PIXELSIZE * WIDGET_UNIT)
 #define UI_UNIT_Y (PIXELSIZE * WIDGET_UNIT)
-#define UI_TEXT_MARGIN_X 4
-#define UI_MENU_PADDING 0
+#define UI_TEXT_MARGIN_X 0.4
+#define UI_MENU_PADDING 1
 
 #define AZONESPOTW (0.6f * WIDGET_UNIT)
 #define AZONESPOTH (0.6f * WIDGET_UNIT)

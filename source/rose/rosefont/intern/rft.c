@@ -603,6 +603,14 @@ size_t RFT_str_offset_from_cursor_position(int fontid, const char *str, size_t s
 	return 0;
 }
 
+int RFT_str_offset_to_cursor(int fontid, const char *str, size_t str_len, size_t str_offset, int cursor_width) {
+	FontRFT *font = rft_get(fontid);
+	if (font) {
+		return rft_str_offset_to_cursor_position(font, str, str_len, str_offset, cursor_width);
+	}
+	return 0;
+}
+
 bool RFT_str_offset_to_glyph_bounds(int fontid, const char *str, size_t str_offset, rcti *glyph_bounds) {
 	FontRFT *font = rft_get(fontid);
 	if (font) {
@@ -669,6 +677,20 @@ void RFT_boundbox_ex(int fontid, const char *str, const size_t str_len, rcti *r_
 
 void RFT_boundbox(int fontid, const char *str, const size_t str_len, rcti *r_box) {
 	RFT_boundbox_ex(fontid, str, str_len, r_box, NULL);
+}
+
+ListBase RFT_str_selection_boxes(int fontid, const char *str, size_t str_len, size_t sel_start, size_t sel_length) {
+	ListBase ret;
+	LIB_listbase_clear(&ret);
+
+	FontRFT *font = rft_get(fontid);
+	if (font) {
+		BoundsRFT *bounds = (BoundsRFT *)MEM_callocN(sizeof(BoundsRFT), "BoundsRFT");
+		bounds->min = rft_str_offset_from_cursor_position(font, str, str_len, sel_start);
+		bounds->max = rft_str_offset_from_cursor_position(font, str, str_len, sel_start + sel_length);
+		LIB_addtail(&ret, bounds);
+	}
+	return ret;
 }
 
 void RFT_width_and_height(int fontid, const char *str, const size_t str_len, float *r_width, float *r_height) {

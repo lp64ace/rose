@@ -17,6 +17,7 @@ struct Screen;
 struct Scene;
 struct WindowManager;
 struct rContext;
+struct uiBlock;
 struct wmKeyConfig;
 struct wmWindow;
 
@@ -101,6 +102,9 @@ void ED_area_tag_redraw_no_rebuild(struct ScrArea *area);
 bool ED_area_is_global(const struct ScrArea *area);
 int ED_area_global_size_y(const struct ScrArea *area);
 int ED_area_header_size_y(const struct ScrArea *area);
+
+/** Returns offset for next button in header. */
+int ED_area_header_switch_button(const struct rContext *C, struct uiBlock *block, int yco);
 
 struct AZone *ED_area_actionzone_find_xy(struct ScrArea *area, const int xy[2]);
 struct AZone *ED_area_azones_update(struct ScrArea *area, const int xy[2]);

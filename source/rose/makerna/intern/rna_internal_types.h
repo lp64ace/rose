@@ -31,6 +31,7 @@ struct rContext;
  * \param ptr: The RNA pointer data to update.
  */
 typedef void (*PropertyUpdateFunc)(struct Main *main, struct Scene *scene, struct PointerRNA *ptr);
+typedef void (*PropertyUpdateContextFunc)(struct rContext *C, struct PointerRNA *ptr);
 
 typedef struct PropertyRNA {
 	struct PropertyRNA *prev, *next;

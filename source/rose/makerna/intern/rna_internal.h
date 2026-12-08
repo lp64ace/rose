@@ -118,6 +118,7 @@ void RNA_def_nla(struct RoseRNA *rna);
 void RNA_def_ID(struct RoseRNA *rna);
 void RNA_def_Object(struct RoseRNA *rna);
 void RNA_def_Pose(struct RoseRNA *rna);
+void RNA_def_screen(struct RoseRNA *rna);
 void RNA_def_space(struct RoseRNA *rna);
 void RNA_def_wm(struct RoseRNA *rna);
 

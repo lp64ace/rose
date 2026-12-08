@@ -462,7 +462,7 @@ ROSE_INLINE size_t file_select_find_file(ARegion *region, int xy[2]) {
 
 		if (STREQ(block->name, "FILEBROWSER_PT_file_list")) {
 			LISTBASE_FOREACH(uiBut *, but, &block->buttons) {
-				if (but->pointype != UI_POINTER_NIL) {
+				if (but->pointype != UI_POINTER_NONE) {
 					continue;
 				}
 

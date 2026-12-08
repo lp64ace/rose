@@ -979,6 +979,46 @@ size_t rft_str_offset_from_cursor_position(FontRFT *font, const char *str, size_
 	return data.r_offset;
 }
 
+int rft_str_offset_to_cursor_position(FontRFT *font, const char *str, size_t str_len, size_t str_offset, const int cursor_width) {
+	if (!str || !str[0]) {
+		return 0;
+	}
+
+	/* Right edge of the previous character, if available. */
+	rcti prev = {0};
+	if (str_offset > 0) {
+		rft_str_offset_to_glyph_bounds(font, str, str_offset - 1, &prev);
+	}
+
+	/* Left edge of the next character, if available. */
+	rcti next = {0};
+	if (str_offset < strlen(str)) {
+		rft_str_offset_to_glyph_bounds(font, str, str_offset, &next);
+	}
+
+	if ((prev.xmax == prev.xmin) && next.xmax) {
+		/* Nothing (or a space) to the left, so align to right character. */
+		return next.xmin - (cursor_width / 2);
+	}
+	if ((prev.xmax != prev.xmin) && !next.xmax) {
+		/* End of string, so align to last character. */
+		return prev.xmax - (cursor_width / 2);
+	}
+	if (prev.xmax && next.xmax) {
+		/* Between two characters, so use the center. */
+		if (next.xmin >= prev.xmax || next.xmin == next.xmax) {
+			return ((prev.xmax + next.xmin) - cursor_width) / 2;
+		}
+		/* A nicer center if reversed order - RTL. */
+		return ((next.xmax + prev.xmin) - cursor_width) / 2;
+	}
+	if (!str_offset) {
+		/* Start of string. */
+		return 0 - cursor_width;
+	}
+	return rft_font_width(font, str, str_len, NULL);
+}
+
 typedef struct StrOffsetToGlyphBounds_Data {
 	size_t str_offset;
 	rcti bounds;

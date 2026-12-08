@@ -52,7 +52,7 @@ bool draw_modifier_is_device(ModifierData *md) {
 
 bool draw_modifier_is_device_supported(ModifierData *md) {
 	if (draw_modifier_is_device(md)) {
-		ModifierTypeInfo *mti = KER_modifier_get_info(md->type);
+		const ModifierTypeInfo *mti = KER_modifier_get_info(md->type);
 		if (mti->supports_device_only && mti->supports_device_only(md)) {
 			return true;
 		}

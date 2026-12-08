@@ -7,6 +7,7 @@
 
 #include "RNA_define.h"
 #include "RNA_types.h"
+#include "RNA_enum_types.h"
 
 #include "rna_internal_types.h"
 #include "rna_internal.h"
@@ -30,6 +31,7 @@ RNAProcessItem RNAItems[] = {
 	{.filename = "rna_id.c", .define = RNA_def_ID},
 	{.filename = "rna_ob.c", .define = RNA_def_Object},
 	{.filename = "rna_pose.c", .define = RNA_def_Pose},
+	{.filename = "rna_screen.c", .define = RNA_def_screen},
 	{.filename = "rna_space.c", .define = RNA_def_space},
 	{.filename = "rna_wm.c", .define = RNA_def_wm},
 };
@@ -84,6 +86,7 @@ ROSE_INLINE void rna_print_property_flag(FILE *f, ePropertyFlag flag) {
 		PROP_PTR_NO_OWNERSHIP,
 		PROP_IDPROPERTY,
 		PROP_ID_REFCOUNT,
+		PROP_CONTEXT_UPDATE,
 	};
 	const char *name[] = {
 		"PROP_ANIMATABLE",
@@ -92,6 +95,7 @@ ROSE_INLINE void rna_print_property_flag(FILE *f, ePropertyFlag flag) {
 		"PROP_PTR_NO_OWNERSHIP",
 		"PROP_IDPROPERTY",
 		"PROP_ID_REFCOUNT",
+		"PROP_CONTEXT_UPDATE",
 	};
 
 	int tmp = 0;
@@ -243,6 +247,7 @@ ROSE_INLINE const char *rna_type_type_name(PropertyRNA *property) {
 	switch (property->type) {
 		case PROP_BOOLEAN: return "bool";
 		case PROP_INT: return "int";
+		case PROP_ENUM: return "int";
 		case PROP_FLOAT: return "float";
 		case PROP_STRING: return "const char *";
 	}
@@ -733,8 +738,7 @@ ROSE_INLINE char *rna_def_property_set_func(FILE *fpout, StructRNA *srna, Proper
 				fprintf(fpout, "}\n\n");
 			}
 			else {
-				fprintf(fpout, "extern void %s(PointerRNA *ptr, %s value)\n", func, rna_type_type(p));
-				fprintf(fpout, "{\n");
+				fprintf(fpout, "extern void %s(PointerRNA *ptr, %s value) {\n", func, rna_type_type(p));
 
 				if (manual) {
 					/* Assign `fn` to ensure function signatures match. */
@@ -914,6 +918,35 @@ ROSE_INLINE void rna_def_property_funcs(FILE *fpout, StructRNA *srna, PropertyDe
 	PropertyRNA *property = defproperty->ptr;
 
 	switch (property->type) {
+		case PROP_INT: {
+			IntPropertyRNA *iproperty = (IntPropertyRNA *)property;
+
+			if (!(property->flag & PROP_EDITABLE) && (iproperty->set || iproperty->set_ex)) {
+				fprintf(stderr, "[RNA] \"%s.%s\", is read-only but has defines a \"set\" callback.\n", srna->identifier, property->identifier);
+				DefRNA.error = true;
+			}
+			if (!(property->flag & PROP_EDITABLE) && (iproperty->setarray || iproperty->setarray_ex)) {
+				fprintf(stderr, "[RNA] \"%s.%s\", is read-only but has defines a \"setarray\" callback.\n", srna->identifier, property->identifier);
+				DefRNA.error = true;
+			}
+
+			if (!property->arraydimension) {
+				if (!iproperty->get && !iproperty->set) {
+					// rna_set_raw_property(defproperty, property);
+				}
+
+				iproperty->get = (PropIntGetFunc)(rna_def_property_get_func(fpout, srna, property, defproperty, (const char *)iproperty->get));
+				iproperty->set = (PropIntSetFunc)(rna_def_property_set_func(fpout, srna, property, defproperty, (const char *)iproperty->set));
+			}
+			else {
+				if (!iproperty->getarray && !iproperty->setarray) {
+					// rna_set_raw_property(defproperty, property);
+				}
+
+				iproperty->getarray = (PropIntArrayGetFunc)(rna_def_property_get_func(fpout, srna, property, defproperty, (const char *)iproperty->getarray));
+				iproperty->setarray = (PropIntArraySetFunc)(rna_def_property_set_func(fpout, srna, property, defproperty, (const char *)iproperty->setarray));
+			}
+		} break;
 		case PROP_FLOAT: {
 			FloatPropertyRNA *fproperty = (FloatPropertyRNA *)property;
 
@@ -942,6 +975,21 @@ ROSE_INLINE void rna_def_property_funcs(FILE *fpout, StructRNA *srna, PropertyDe
 				fproperty->getarray = (PropFloatArrayGetFunc)(rna_def_property_get_func(fpout, srna, property, defproperty, (const char *)fproperty->getarray));
 				fproperty->setarray = (PropFloatArraySetFunc)(rna_def_property_set_func(fpout, srna, property, defproperty, (const char *)fproperty->setarray));
 			}
+		} break;
+		case PROP_ENUM: {
+			EnumPropertyRNA *eproperty = (EnumPropertyRNA *)property;
+
+			if (!(property->flag & PROP_EDITABLE) && (eproperty->set || eproperty->set_ex)) {
+				fprintf(stderr, "[RNA] \"%s.%s\", is read-only but has defines a \"set\" callback.\n", srna->identifier, property->identifier);
+				DefRNA.error = true;
+			}
+
+			if (!eproperty->get && !eproperty->set) {
+				// rna_set_raw_property(defproperty, property);
+			}
+
+			eproperty->get = (PropEnumGetFunc)rna_def_property_get_func(fpout, srna, property, defproperty, (const char *)eproperty->get);
+			eproperty->set = (PropEnumSetFunc)rna_def_property_set_func(fpout, srna, property, defproperty, (const char *)eproperty->set);
 		} break;
 		case PROP_STRING: {
 			StringPropertyRNA *sproperty = (StringPropertyRNA *)property;
@@ -980,6 +1028,17 @@ ROSE_INLINE void rna_def_property_funcs(FILE *fpout, StructRNA *srna, PropertyDe
 			cproperty->end = (PropCollectionEndFunc)rna_def_property_end_func(fpout, srna, property, defproperty, (const char *)cproperty->end);
 		} break;
 	}
+}
+
+ROSE_STATIC const char *rna_enum_id_from_pointer(const EnumPropertyItem *item) {
+#define RNA_MAKESRNA
+#define DEF_ENUM(id)          \
+	if (item == id) {         \
+		return STRINGIFY(id); \
+	}
+#include "RNA_enum_items.h"
+#undef RNA_MAKESRNA
+	return NULL;
 }
 
 ROSE_INLINE void rna_generate_property(FILE *fpout, StructRNA *srna, const char *nest, PropertyRNA *property) {
@@ -1065,6 +1124,33 @@ ROSE_INLINE void rna_generate_property(FILE *fpout, StructRNA *srna, const char 
 				fprintf(fpout, "\n};\n\n");
 			}
 		} break;
+		case PROP_ENUM: {
+			EnumPropertyRNA *eproperty = (EnumPropertyRNA *)property;
+
+			if (eproperty->item) {
+				/* Inline the enum if this is not a defined in "RNA_enum_items.hh". */
+				const char *item_global_id = rna_enum_id_from_pointer(eproperty->item);
+				if (item_global_id == NULL) {
+					fprintf(fpout, "static const EnumPropertyItem rna_%s%s_%s_items[%d] = {\n", srna->identifier, strnest, property->identifier, eproperty->count + 1);
+
+					for (int i = 0; i < eproperty->count; i++) {
+						const EnumPropertyItem *item = &eproperty->item[i];
+						fprintf(fpout, "\t{ .value = %d, .identifier = ", item->value);
+						rna_print_c_string(fpout, item->identifier);
+						fprintf(fpout, ", .icon = , .name = ", item->icon);
+						rna_print_c_string(fpout, item->name);
+						fprintf(fpout, ", .description = ");
+						rna_print_c_string(fpout, item->description);
+						fprintf(fpout, " },\n");
+					}
+					fprintf(fpout, "\t{ .value = 0, .identifier = NULL, .icon = 0, .name = NULL, .description = NULL },\n");
+					fprintf(fpout, "};\n\n");
+				}
+				else {
+					/* No-op */
+				}
+			}
+		} break;
 		case PROP_POINTER: {
 			PointerPropertyRNA *pproperty = (PointerPropertyRNA *)property;
 
@@ -1146,7 +1232,7 @@ ROSE_INLINE void rna_generate_property(FILE *fpout, StructRNA *srna, const char 
 		fprintf(fpout, "\t\t.totarraylength = %u,\n", property->totarraylength);
 
 		fprintf(fpout, "\t\t.flagex = %u,\n", 0);
-		fprintf(fpout, "\t\t.update = %s,\n", rna_function_string(property->update));
+		fprintf(fpout, "\t\t.update = (PropertyUpdateFunc)%s,\n", rna_function_string(property->update));
 
 		if ((property->flagex & PROP_INTERN_RAW_ACCESS) != 0) {
 			PropertyDefRNA *defproperty = rna_find_struct_property_def(srna, property);
@@ -1281,6 +1367,31 @@ ROSE_INLINE void rna_generate_property(FILE *fpout, StructRNA *srna, const char 
 			else {
 				fprintf(fpout, "\t.defaultarray = NULL\n");
 			}
+		} break;
+		case PROP_ENUM: {
+			EnumPropertyRNA *eproperty = (EnumPropertyRNA *)property;
+
+			fprintf(fpout, "\t.get = %s,\n", rna_function_string(eproperty->get));
+			fprintf(fpout, "\t.get_ex = %s,\n", rna_function_string(eproperty->get_ex));
+			fprintf(fpout, "\t.item_fn = %s,\n", rna_function_string(eproperty->item_fn));
+			fprintf(fpout, "\t.set = %s,\n", rna_function_string(eproperty->set));
+			fprintf(fpout, "\t.set_ex = %s,\n", rna_function_string(eproperty->set_ex));
+
+			if (eproperty->item) {
+				const char *item_global_id = rna_enum_id_from_pointer(eproperty->item);
+				if (item_global_id != NULL) {
+					fprintf(fpout, "\t.item = %s,\n", item_global_id);
+				}
+				else {
+					fprintf(fpout, "\t.item = rna_%s%s_%s_items,\n", srna->identifier, strnest, property->identifier);
+				}
+			}
+			else {
+				fprintf(fpout, "\t.item = NULL,\n");
+			}
+
+			fprintf(fpout, "\t.count = %d,\n", eproperty->count);
+			fprintf(fpout, "\t.defaultvalue = %d,\n", eproperty->defaultvalue);
 		} break;
 		case PROP_STRING: {
 			StringPropertyRNA *sproperty = (StringPropertyRNA *)property;
@@ -1542,6 +1653,7 @@ ROSE_INLINE void rna_generate(RoseRNA *rna, FILE *fpout, const char *filename) {
 	fprintf(fpout, "#include \"KER_main.h\"\n");
 	fprintf(fpout, "\n");
 	fprintf(fpout, "#include \"RNA_access.h\"\n");
+	fprintf(fpout, "#include \"RNA_enum_types.h\"\n");
 	fprintf(fpout, "#include \"RNA_prototypes.h\"\n");
 	fprintf(fpout, "\n");
 	fprintf(fpout, "#include \"rna_internal_types.h\"\n");

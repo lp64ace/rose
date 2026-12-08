@@ -2,6 +2,10 @@
 #include "GPU_matrix.h"
 #include "GPU_texture.h"
 
+#ifndef GPU_STANDALONE
+#	include "UI_resource.h"
+#endif
+
 #include "gpu_context_private.hh"
 #include "gpu_immediate_private.hh"
 #include "gpu_shader_private.hh"
@@ -454,3 +458,11 @@ void immBindBuiltinProgram(BuiltinShader shader_id) {
 	immBindShader(shader);
 	imm->builtin_shader_bound = shader_id;
 }
+
+#ifndef GPU_STANDALONE
+void immUniformThemeColor(int colorid) {
+	float color[4];
+	UI_GetThemeColor4fv(colorid, color);
+	immUniformColor4fv(color);
+}
+#endif // !GPU_STANDALONE

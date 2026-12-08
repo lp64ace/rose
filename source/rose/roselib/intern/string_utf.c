@@ -171,6 +171,140 @@ ROSE_INLINE uint utf8_char_decode(const char *p, const char mask, const int len,
 	return result;
 }
 
+ptrdiff_t LIB_str_utf8_invalid_byte(const char *str, size_t str_len) {
+	/* NOTE(@ideasman42): from libswish3, originally called `u8_isvalid()`,
+	 * modified to return the index of the bad character (byte index not UTF).
+	 * http://svn.swish-e.org/libswish3/trunk/src/libswish3/utf8.c r3044.
+	 *
+	 * Comment from code in: `libswish3`.
+	 * Based on the `valid_utf8` routine from the PCRE library by Philip Hazel
+	 *
+	 * length is in bytes, since without knowing whether the string is valid
+	 * it's hard to know how many characters there are! */
+
+	const unsigned char *p, *perr, *pend = (const unsigned char *)str + str_len;
+	unsigned char c;
+	int ab;
+
+	for (p = (const unsigned char *)str; p < pend; p++, str_len--) {
+		c = *p;
+		perr = p; /* Erroneous char is always the first of an invalid UTF8 sequence... */
+		if (ELEM(c, 0xfe, 0xff, 0x00)) {
+			/* Those three values are not allowed in UTF8 string. */
+			goto utf8_error;
+		}
+		if (c < 128) {
+			continue;
+		}
+		if ((c & 0xc0) != 0xc0) {
+			goto utf8_error;
+		}
+
+		/* Note that since we always increase p (and decrease length) by one byte in main loop,
+		 * we only add/subtract extra UTF8 bytes in code below
+		 * (ab number, aka number of bytes remaining in the UTF8 sequence after the initial one). */
+		ab = utf8_char_compute_skip(c) - 1;
+		if (str_len <= (size_t)ab) {
+			goto utf8_error;
+		}
+
+		/* Check top bits in the second byte */
+		p++;
+		str_len--;
+		if ((*p & 0xc0) != 0x80) {
+			goto utf8_error;
+		}
+
+		/* Check for overlong sequences for each different length */
+		switch (ab) {
+			case 1:
+				/* Check for: `XX00 000X`. */
+				if ((c & 0x3e) == 0) {
+					goto utf8_error;
+				}
+				continue; /* We know there aren't any more bytes to check */
+
+			case 2:
+				/* Check for: `1110 0000, XX0X XXXX`. */
+				if (c == 0xe0 && (*p & 0x20) == 0) {
+					goto utf8_error;
+				}
+				/* Some special cases, see section 5 of UTF8 decoder stress-test by Markus Kuhn
+				 * (https://www.cl.cam.ac.uk/~mgk25/ucs/examples/UTF-8-test.txt). */
+				/* From section 5.1 (and 5.2) */
+				if (c == 0xed) {
+					if (*p == 0xa0 && *(p + 1) == 0x80) {
+						goto utf8_error;
+					}
+					if (*p == 0xad && *(p + 1) == 0xbf) {
+						goto utf8_error;
+					}
+					if (*p == 0xae && *(p + 1) == 0x80) {
+						goto utf8_error;
+					}
+					if (*p == 0xaf && *(p + 1) == 0xbf) {
+						goto utf8_error;
+					}
+					if (*p == 0xb0 && *(p + 1) == 0x80) {
+						goto utf8_error;
+					}
+					if (*p == 0xbe && *(p + 1) == 0x80) {
+						goto utf8_error;
+					}
+					if (*p == 0xbf && *(p + 1) == 0xbf) {
+						goto utf8_error;
+					}
+				}
+				/* From section 5.3 */
+				if (c == 0xef) {
+					if (*p == 0xbf && *(p + 1) == 0xbe) {
+						goto utf8_error;
+					}
+					if (*p == 0xbf && *(p + 1) == 0xbf) {
+						goto utf8_error;
+					}
+				}
+				break;
+
+			case 3:
+				/* Check for: `1111 0000, XX00 XXXX`. */
+				if (c == 0xf0 && (*p & 0x30) == 0) {
+					goto utf8_error;
+				}
+				break;
+
+			case 4:
+				/* Check for `1111 1000, XX00 0XXX`. */
+				if (c == 0xf8 && (*p & 0x38) == 0) {
+					goto utf8_error;
+				}
+				break;
+
+			case 5:
+				/* Check for: `1111 1100, XX00 00XX`. */
+				if (c == 0xfc && (*p & 0x3c) == 0) {
+					goto utf8_error;
+				}
+				break;
+		}
+
+		/* Check for valid bytes after the 2nd, if any; all must start 10. */
+		while (--ab > 0) {
+			p++;
+			str_len--;
+			if ((*p & 0xc0) != 0x80) {
+				goto utf8_error;
+			}
+		}
+	}
+
+	return -1;
+
+utf8_error:
+
+	return ((const char *)(perr) - (const char *)(str));
+}
+
 unsigned int LIB_str_utf8_as_unicode_step_or_error(const char *p, const size_t length, size_t *r_index) {
 	const unsigned char c = (unsigned char)(*(p += *r_index));
 

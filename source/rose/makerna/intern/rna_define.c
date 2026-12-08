@@ -1963,6 +1963,35 @@ void RNA_def_property_array(PropertyRNA *prop, int length) {
 	}
 }
 
+void RNA_def_property_enum_funcs(PropertyRNA *property, const char *get, const char *set, const char *item) {
+	StructRNA *srna = DefRNA.nstruct;
+
+	if (!DefRNA.preprocess) {
+		fprintf(stderr, "[RNA] #%s is only available during preprocessing.", __func__);
+		return;
+	}
+
+	switch (property->type) {
+		case PROP_ENUM: {
+			EnumPropertyRNA *eproperty = (EnumPropertyRNA *)property;
+
+			if (get) {
+				eproperty->get = (PropEnumGetFunc)get;
+			}
+			if (set) {
+				eproperty->set = (PropEnumSetFunc)set;
+			}
+			if (item) {
+				eproperty->item = (PropEnumItemFunc)item;
+			}
+		} break;
+		default: {
+			fprintf(stderr, "\"%s.%s\", type is not enum.", srna->identifier, property->identifier);
+			DefRNA.error = true;
+		} break;
+	}
+}
+
 void RNA_def_property_string_funcs(PropertyRNA *property, const char *get, const char *length, const char *set) {
 	StructRNA *srna = DefRNA.nstruct;
 

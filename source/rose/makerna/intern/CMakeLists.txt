@@ -8,6 +8,7 @@ set(INC
 	PUBLIC ${CMAKE_CURRENT_BINARY_DIR}/../
 	
 	# External Include Directories
+	../../editors/include # For Icons
 	
 )
 
@@ -25,6 +26,8 @@ set(INC_SYS
 
 set(LIB_SRC
 	../RNA_define.h
+	../RNA_enum_items.h
+	../RNA_enum_types.h
 	../RNA_types.h
 	
 	rna_define.c
@@ -44,6 +47,7 @@ set(RUN_SRC
 	rna_pose_runtime.c
 	rna_rna_runtime.c
 	rna_rna_runtime.cc
+	rna_screen_runtime.c
 	rna_space_runtime.c
 	rna_wm_runtime.c
 )
@@ -57,6 +61,7 @@ set(IN_SRC
 	rna_ob.c
 	rna_pose.c
 	rna_rna.c
+	rna_screen.c
 	rna_space.c
 	rna_wm.c
 
@@ -133,6 +138,7 @@ set(LIB
 	PUBLIC rose::source::rosekernel
 	PUBLIC rose::source::depsgraph
 	PUBLIC rose::source::dna
+	PUBLIC rose::source::editors::screen
 	PUBLIC rose::source::windowmanager
 	
 	# External Library Dependencies
@@ -144,6 +150,7 @@ set(LIB
 
 list(APPEND LIB_SRC ${RUN_SRC})
 list(APPEND LIB_SRC ${OUT_SRC})
+list(APPEND LIB_SRC ${IN_SRC})
 
 rose_add_lib(rna "${LIB_SRC}" "${INC}" "${INC_SYS}" "${LIB}")
 add_library(rose::source::rna ALIAS rna)

@@ -139,13 +139,39 @@ typedef enum ePropertyType {
 	PROP_COLLECTION,
 } ePropertyType;
 
-enum {
+typedef enum PropertyUnit {
 	PROP_UNIT_NONE = (0 << 16),
 	PROP_UNIT_LENGTH = (1 << 16),		 // m
 	PROP_UNIT_ROTATION = (2 << 16),		 // radians
 	PROP_UNIT_VELOCITY = (3 << 16),		 // m/s
 	PROP_UNIT_ACCELERATION = (4 << 16),	 // m/(s^2)
-};
+} PropertyUnit;
+
+/**
+ * Use values besides #PROP_SCALE_LINEAR
+ * so the movement of the mouse doesn't map linearly to the value of the slider.
+ *
+ * For some settings it's useful to space motion in a non-linear way, see T77868.
+ *
+ * NOTE: The scale types are available for all float sliders.
+ * For integer sliders they are only available if they use the visible value bar.
+ * Sliders with logarithmic scale and value bar must have a range > 0
+ * while logarithmic sliders without the value bar can have a range of >= 0.
+ */
+typedef enum PropertyScaleType {
+	/** Linear scale (default). */
+	PROP_SCALE_LINEAR = 0,
+	/**
+	 * Logarithmic scale
+	 * - Maximum range: `0 <= x < inf`
+	 */
+	PROP_SCALE_LOG = 1,
+	/**
+	 * Cubic scale.
+	 * - Maximum range: `-inf < x < inf`
+	 */
+	PROP_SCALE_CUBIC = 2,
+} PropertyScaleType;
 
 #define RNA_SUBTYPE_UNIT(subtype) ((subtype) & 0x00FF0000)
 #define RNA_SUBTYPE_VALUE(subtype) ((subtype) & ~0x00FF0000)
@@ -212,6 +238,8 @@ typedef enum ePropertyFlag {
 	 * never get this flag defined automatically.
 	 */
 	PROP_ID_REFCOUNT = (1 << 5),
+	/** Use #PropertyUpdateContextFunc instead of #PropertyUpdateFunc for updates */
+	PROP_CONTEXT_UPDATE = (1 << 6),
 } ePropertyFlag;
 
 typedef enum ePropertyInternalFlag {

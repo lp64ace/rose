@@ -58,66 +58,54 @@ ROSE_INLINE void topbar_exit(WindowManager *wm, ScrArea *area) {
 /** \name TopBar Header Region Methods
  * \{ */
 
-ROSE_INLINE uiBlock *topbar_header_file_menu_import(rContext *C, ARegion *region, uiBut *owner, void *arg) {
-	uiBlock *block;
-	uiBut *but;
-	if ((block = UI_block_begin(C, region, "TOPBAR_menu_file_import"))) {
-		uiLayout *root = UI_block_layout(block, UI_LAYOUT_VERTICAL, ITEM_LAYOUT_COL, 0, 0, 6 * UI_UNIT_X, 0);
+void topbar_menu_create_file_import(rContext *C, uiLayout *layout, void *arg1) {
+	uiBlock *block = UI_layout_block(layout);
 
-		wmOperatorType *fbx = WM_operatortype_find("WM_OT_fbx_import", false);
+	uiDefBut(block, BUTTP1(UI_BTYPE_BUT), "Autodesk FBX", 0, 0, 0, UI_UNIT_Y, NULL, 0, 0);
 
-		but = uiDefBut(block, UI_BTYPE_PUSH, ICON_NONE, "Autodesk FBX", 0, 0, 6 * UI_UNIT_X, UI_UNIT_Y, NULL, 0, 0, 0, UI_BUT_TEXT_LEFT);
-		UI_but_op_set(but, fbx);
-
-		block->direction = UI_DIR_RIGHT;
-		UI_block_end(C, block);
-	}
-	return block;
+	block->flag |= UI_BLOCK_SHOW_SHORTCUT_ALWAYS;
 }
 
-ROSE_INLINE void topbar_header_file_menu_quit_but(rContext *C, uiBut *but, void *unused1, void *unused2) {
-	WM_window_post_quit_event(CTX_wm_window(C));
+void topbar_menu_create_file(rContext *C, uiLayout *layout, void *arg1) {
+	uiBlock *block = UI_layout_block(layout);
+
+	wmOperatorType *ot_open = WM_operatortype_find("WM_OT_open_mainfile", false);
+	wmOperatorType *ot_save = WM_operatortype_find("WM_OT_save_mainfile", false);
+
+	uiBut *but;
+	
+	but = uiDefIconTextBut(block, BUTTP1(UI_BTYPE_BUT), ICON_FILE_NEW, "New", 0, 0, 0, UI_UNIT_Y, NULL, 0, 0);
+	but = uiDefIconTextBut(block, BUTTP1(UI_BTYPE_BUT), ICON_FILE_FOLDER, "Open", 0, 0, 0, UI_UNIT_Y, NULL, 0, 0);
+	UI_but_operator_set(but, ot_open, OP_EXEC_DEFAULT, NULL);
+	UI_layout_seprator(layout, 1.0f, UI_BTYPE_SEPR_LINE);
+	but = uiDefIconTextBut(block, BUTTP1(UI_BTYPE_BUT), ICON_FILE_TICK, "Save", 0, 0, 0, UI_UNIT_Y, NULL, 0, 0);
+	UI_but_operator_set(but, ot_save, OP_EXEC_DEFAULT, NULL);
+	but = uiDefIconTextBut(block, BUTTP1(UI_BTYPE_BUT), ICON_NONE, "Save As...", 0, 0, 0, UI_UNIT_Y, NULL, 0, 0);
+	UI_layout_seprator(layout, 1.0f, UI_BTYPE_SEPR_LINE);
+	but = uiDefIconTextMenuBut(block, topbar_menu_create_file_import, NULL, ICON_IMPORT, "Import", 0, 0, 0, UI_UNIT_Y);
+	UI_layout_seprator(layout, 1.0f, UI_BTYPE_SEPR_LINE);
+	but = uiDefIconTextBut(block, BUTTP1(UI_BTYPE_BUT), ICON_QUIT, "Quit", 0, 0, 0, UI_UNIT_Y, NULL, 0, 0);
+
+	block->flag |= UI_BLOCK_SHOW_SHORTCUT_ALWAYS;
 }
 
-ROSE_INLINE uiBlock *topbar_header_file_menu(rContext *C, ARegion *region, uiBut *owner, void *arg) {
-	uiBlock *block;
-	uiBut *but;
-	if ((block = UI_block_begin(C, region, "TOPBAR_menu_file"))) {
-		uiLayout *root = UI_block_layout(block, UI_LAYOUT_VERTICAL, ITEM_LAYOUT_COL, 0, 0, 6 * UI_UNIT_X, 0);
+void topbar_menu_create_edit(rContext *C, uiLayout *layout, void *arg1) {
+	uiBlock *block = UI_layout_block(layout);
 
-		wmOperatorType *open = WM_operatortype_find("WM_OT_open_mainfile", false);
-		wmOperatorType *save = WM_operatortype_find("WM_OT_save_mainfile", false);
+	uiDefBut(block, BUTTP1(UI_BTYPE_BUT), "Settings", 0, 0, 0, UI_UNIT_Y, NULL, 0, 0);
 
-		but = uiDefBut(block, UI_BTYPE_PUSH, ICON_NONE, "Open", 0, 0, 6 * UI_UNIT_X, UI_UNIT_Y, NULL, 0, 0, 0, UI_BUT_TEXT_LEFT);
-		UI_but_op_set(but, open);
-
-		but = uiDefBut(block, UI_BTYPE_PUSH, ICON_NONE, "Save", 0, 0, 6 * UI_UNIT_X, UI_UNIT_Y, NULL, 0, 0, 0, UI_BUT_TEXT_LEFT);
-		UI_but_op_set(but, save);
-
-		uiDefBut(block, UI_BTYPE_HSPR, ICON_NONE, "", 0, 0, 6 * UI_UNIT_X, BORDERPADDING, NULL, 0, 0, 0, 0);
-
-		but = uiDefBut(block, UI_BTYPE_MENU, ICON_NONE, "Import", 0, 0, 6 * UI_UNIT_X, UI_UNIT_Y, NULL, 0, 0, 0, UI_BUT_TEXT_LEFT);
-		UI_but_menu_set(but, (uiBlockCreateFunc)topbar_header_file_menu_import, NULL);
-
-		uiDefBut(block, UI_BTYPE_HSPR, ICON_NONE, "", 0, 0, 6 * UI_UNIT_X, BORDERPADDING, NULL, 0, 0, 0, 0);
-
-		but = uiDefBut(block, UI_BTYPE_PUSH, ICON_NONE, "Quit", 0, 0, 6 * UI_UNIT_X, UI_UNIT_Y, NULL, 0, 0, 0, UI_BUT_TEXT_LEFT);
-		UI_but_func_set(but, (uiButHandleFunc)topbar_header_file_menu_quit_but, NULL, NULL);
-		
-		block->direction = UI_DIR_DOWN;
-		UI_block_end(C, block);
-	}
-	return block;
+	block->flag |= UI_BLOCK_SHOW_SHORTCUT_ALWAYS;
 }
 
 ROSE_INLINE void topbar_header_region_layout(rContext *C, ARegion *region) {
 	uiBlock *block;
 	uiBut *but;
-	if ((block = UI_block_begin(C, region, "TOPBAR_menu"))) {
-		uiLayout *root = UI_block_layout(block, UI_LAYOUT_HORIZONTAL, ITEM_LAYOUT_COL, 0, region->sizey, 0, 0);
+	if ((block = UI_block_begin(C, region, "TOPBAR_menu", UI_EMBOSS_PULLDOWN))) {
+		uiLayout *root = UI_block_layout(block, UI_LAYOUT_HORIZONTAL, ITEM_LAYOUT_COL, 0, region->sizey, 0, 1);
 		uiLayout *layout = UI_layout_row(root, PIXELSIZE);
-		but = uiDefBut(block, UI_BTYPE_MENU, ICON_NONE, "File", 0, 0, 2 * UI_UNIT_X, UI_UNIT_Y, NULL, UI_POINTER_NIL, 0, 0, 0);
-		UI_but_menu_set(but, (uiBlockCreateFunc)topbar_header_file_menu, NULL);
+		but = uiDefBut(block, BUTTP1(UI_BTYPE_TEXT), "Rose", 0, 0, 2 * UI_UNIT_X, UI_UNIT_Y, NULL, 0, 0);
+		but = uiDefMenuBut(block, topbar_menu_create_file, NULL, "File", 0, 0, 2 * UI_UNIT_X, UI_UNIT_Y);
+		but = uiDefMenuBut(block, topbar_menu_create_edit, NULL, "Edit", 0, 0, 2 * UI_UNIT_X, UI_UNIT_Y);
 		UI_block_end(C, block);
 	}
 }
@@ -156,7 +144,7 @@ void ED_spacetype_topbar() {
 		LIB_addtail(&st->regiontypes, art);
 		art->regionid = RGN_TYPE_HEADER;
 		art->layout = topbar_header_region_layout;
-		art->draw = NULL;
+		art->draw = ED_region_header_draw;
 		art->init = ED_region_header_init;
 		art->exit = ED_region_header_exit;
 		art->keymapflag = ED_KEYMAP_UI;

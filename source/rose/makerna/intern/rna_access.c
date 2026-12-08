@@ -868,7 +868,13 @@ ROSE_INLINE void rna_property_update(rContext *C, Main *main, Scene *scene, Poin
 
 	if (is_rna) {
 		if (property->update) {
-			property->update(main, scene, ptr);
+			if ((property->flag & PROP_CONTEXT_UPDATE) != 0) {
+				PropertyUpdateContextFunc fn = (PropertyUpdateContextFunc)property->update;
+				fn(C, ptr);
+			}
+			else {
+				property->update(main, scene, ptr);
+			}
 		}
 	}
 
@@ -2337,6 +2343,73 @@ int RNA_property_enum_get_default(PointerRNA *ptr, PropertyRNA *property) {
 	return eproperty->defaultvalue;
 }
 
+void RNA_property_enum_items_ex(rContext *C, PointerRNA *ptr, PropertyRNA *property, const bool use_static, const EnumPropertyItem **r_item, int *r_total, bool *r_free) {
+	PropertyRNAorID p;
+	rna_property_rna_or_id_get(property, ptr, &p);
+
+	if (p.idprop) {
+		ROSE_assert_unreachable();
+
+		return;
+	}
+
+	EnumPropertyRNA *eproperty = (EnumPropertyRNA *)property;
+
+	*r_free = false;
+
+	if (!use_static && (eproperty->item_fn != NULL)) {
+		const EnumPropertyItem *item = eproperty->item_fn(C, ptr, property, r_free);
+
+		ROSE_assert(item != NULL);
+
+		if (r_total) {
+			for (int total = 0; item[total].identifier; total++) {
+				*r_total = total;
+			}
+		}
+
+		*r_item = item;
+		return;
+	}
+
+	*r_item = eproperty->item;
+	if (r_total) {
+		*r_total = eproperty->count;
+	}
+}
+
+void RNA_property_enum_items(rContext *C, PointerRNA *ptr, PropertyRNA *prop, const EnumPropertyItem **r_item, int *r_total, bool *r_free) {
+	RNA_property_enum_items_ex(C, ptr, prop, false, r_item, r_total, r_free);
+}
+
+bool RNA_property_enum_item_from_value_get(rContext *C, PointerRNA *ptr, PropertyRNA *prop, const int value, EnumPropertyItem *r_item) {
+	EnumPropertyItem *const item = NULL;
+	bool free;
+
+	RNA_property_enum_items(C, ptr, prop, &item, NULL, &free);
+
+	if (item) {
+		const int i = RNA_enum_from_value(item, value);
+		bool result;
+
+		if (i != -1) {
+			*r_item = item[i];
+			result = true;
+		}
+		else {
+			result = false;
+		}
+
+		if (free) {
+			MEM_freeN(item);
+		}
+
+		return result;
+	}
+
+	return false;
+}
+
 int RNA_enum_get(struct PointerRNA *ptr, const char *name) {
 	PropertyRNA *property = RNA_struct_find_property(ptr, name);
 
@@ -2345,6 +2418,16 @@ int RNA_enum_get(struct PointerRNA *ptr, const char *name) {
 	}
 	fprintf(stderr, "[RNA] %s: \"%s.%s\" not found.\n", __func__, ptr->type->identifier, name);
 	return 0;
+}
+
+int RNA_enum_from_value(const EnumPropertyItem *item, int value) {
+	for (int i = 0; item[i].identifier; i++) {
+		if (item[i].identifier[0] && item[i].value == value) {
+			return i;
+		}
+	}
+
+	return -1;
 }
 
 void RNA_enum_set(struct PointerRNA *ptr, const char *name, int value) {

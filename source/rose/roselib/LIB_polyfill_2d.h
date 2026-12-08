@@ -8,7 +8,7 @@ extern "C" {
 struct MemArena;
 
 /**
- * A version of #BLI_polyfill_calc that uses a memory arena to avoid re-allocations.
+ * A version of #LIB_polyfill_calc that uses a memory arena to avoid re-allocations.
  */
 void LIB_polyfill_calc_arena(const float (*coords)[2], unsigned int coords_num, int coords_sign, unsigned int (*r_tris)[3], struct MemArena *arena);
 

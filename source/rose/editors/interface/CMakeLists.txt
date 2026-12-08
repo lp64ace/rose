@@ -23,10 +23,12 @@ set(INC_SYS
 set(SRC
 	interface_intern.h
 	
-	interface.c
+	interface.cc
 	interface_button.c
+	interface_drag.c
 	interface_draw.c
-	interface_handlers.c
+	interface_handlers.cc
+	interface_icons.c
 	interface_layout.cc
 	interface_region.c
 	interface_region_popup.c
@@ -37,7 +39,6 @@ set(SRC
 	view2d_ops.c
 	
 	intern/userdef_theme_default.c
-	intern/userdef_theme_light.c
 	
 )
 
@@ -52,6 +53,7 @@ set(LIB
 	rose::source::rosefont
 	rose::source::gpu
 	rose::source::rna
+	rose::source::editors::screen
 	rose::source::windowmanager
 	
 	# External Library Dependencies

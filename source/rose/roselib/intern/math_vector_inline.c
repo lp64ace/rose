@@ -433,6 +433,22 @@ ROSE_INLINE void add_v4_v4v4(float r[4], const float a[4], const float b[4]) {
 	r[3] = a[3] + b[3];
 }
 
+ROSE_INLINE void add_v2_uchar_clamped(unsigned char r[2], int i) {
+	r[0] = ROSE_MIN(ROSE_MAX(r[0] + i, 0), 255);
+	r[1] = ROSE_MIN(ROSE_MAX(r[1] + i, 0), 255);
+}
+ROSE_INLINE void add_v3_uchar_clamped(unsigned char r[3], int i) {
+	r[0] = ROSE_MIN(ROSE_MAX(r[0] + i, 0), 255);
+	r[1] = ROSE_MIN(ROSE_MAX(r[1] + i, 0), 255);
+	r[2] = ROSE_MIN(ROSE_MAX(r[2] + i, 0), 255);
+}
+ROSE_INLINE void add_v4_uchar_clamped(unsigned char r[4], int i) {
+	r[0] = ROSE_MIN(ROSE_MAX(r[0] + i, 0), 255);
+	r[1] = ROSE_MIN(ROSE_MAX(r[1] + i, 0), 255);
+	r[2] = ROSE_MIN(ROSE_MAX(r[2] + i, 0), 255);
+	r[3] = ROSE_MIN(ROSE_MAX(r[3] + i, 0), 255);
+}
+
 ROSE_INLINE void sub_v2_fl(float r[2], float f) {
 	r[0] -= f;
 	r[1] -= f;

@@ -105,6 +105,14 @@ struct ViewLayer *WM_window_get_active_view_layer(struct wmWindow *window);
 
 /** \} */
 
+/* -------------------------------------------------------------------- */
+/** \name Window KeyMap
+ * \{ */
+
+void WM_keymap_window(struct wmKeyConfig *keyconf);
+
+/** \} */
+
 #ifdef __cplusplus
 }
 #endif

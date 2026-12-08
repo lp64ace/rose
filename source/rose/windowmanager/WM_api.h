@@ -12,6 +12,7 @@ extern "C" {
 #endif
 
 struct rContext;
+struct PanelType;
 struct EnumPropertyItem;
 
 /* -------------------------------------------------------------------- */
@@ -199,6 +200,19 @@ void WM_operator_free(struct wmOperator *op);
 /** \} */
 
 /* -------------------------------------------------------------------- */
+/** \name PanelType
+ * \{ */
+
+void WM_panel_type_init();
+void WM_panel_type_exit();
+void WM_panel_type_add(struct PanelType *pt);
+void WM_panel_type_remove(struct PanelType *pt);
+
+struct PanelType *WM_panel_type_find(const char *idname, bool quiet);
+
+/** \} */
+
+/* -------------------------------------------------------------------- */
 /** \name KeyMap
  * \{ */
 
@@ -248,6 +262,8 @@ struct wmKeyMapItem *WM_modalkeymap_add_item(struct wmKeyMap *km, const KeyMapIt
 struct wmKeyMapItem *WM_keymap_add_item(struct wmKeyMap *keymap, const char *idname, const KeyMapItem_Params *params);
 struct wmKeyConfig *WM_keyconfig_new(struct WindowManager *wm, const char *idname);
 
+char *WM_key_event_operator_string(const struct rContext *C, const char *opname, eOpCallContext context, struct IDProperty *properties, bool is_strict);
+
 void WM_modalkeymap_assign(struct wmKeyMap *km, const char *opname);
 void WM_keyconfig_free(struct wmKeyConfig *keyconf);
 
@@ -258,6 +274,8 @@ void WM_keyconfig_free(struct wmKeyConfig *keyconf);
  * \{ */
 
 int WM_userdef_event_type_from_keymap_type(int kmitype);
+
+void WM_event_get_keymaps_from_handler(struct WindowManager *wm, struct wmWindow *win, struct wmEventHandler_Keymap *handler, struct wmEventHandler_KeymapResult *km_result);
 
 void WM_event_drag_start_mval(const struct wmEvent *event, const struct ARegion *region, int r_mval[2]);
 void WM_event_drag_start_mval_fl(const struct wmEvent *event, const struct ARegion *region, float r_mval[2]);

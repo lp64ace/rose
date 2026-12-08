@@ -126,7 +126,6 @@ void ED_screen_set_active_region(rContext *C, wmWindow *window, const int xy[2])
 				break;
 			}
 		}
-		ED_area_tag_redraw(area);
 	}
 	else {
 		screen->active_region = NULL;

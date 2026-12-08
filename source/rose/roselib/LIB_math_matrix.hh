@@ -504,7 +504,7 @@ template<typename T, int NumCol, int NumRow> [[nodiscard]] MatBase<T, NumCol, Nu
 
 template<typename T, int NumCol, int NumRow, typename VectorT> [[nodiscard]] MatBase<T, NumCol, NumRow> translate(const MatBase<T, NumCol, NumRow> &mat, const VectorT &translation) {
 	using MatT = MatBase<T, NumCol, NumRow>;
-	BLI_STATIC_ASSERT(VectorT::type_length <= MatT::col_len - 1, "Translation should be at least 1 column less than the matrix.");
+	ROSE_STATIC_ASSERT(VectorT::type_length <= MatT::col_len - 1, "Translation should be at least 1 column less than the matrix.");
 	constexpr int location_col = MatT::col_len - 1;
 	/* Avoid multiplying the last row if it exists.
 	 * Allows using non square matrices like float3x2 and saves computation. */
@@ -569,7 +569,7 @@ template<typename T, int NumCol, int NumRow, int SrcNumCol, int SrcNumRow, int S
 }
 
 template<typename T, int NumCol, int NumRow, int SrcNumCol, int SrcNumRow, int SrcStartCol, int SrcStartRow, int SrcAlignment, typename VectorT> [[nodiscard]] MatBase<T, NumCol, NumRow> normalize_and_get_size(const MatView<T, NumCol, NumRow, SrcNumCol, SrcNumRow, SrcStartCol, SrcStartRow, SrcAlignment> &a, VectorT &r_size) {
-	BLI_STATIC_ASSERT(VectorT::type_length == NumCol, "r_size dimension should be equal to matrix column count.");
+	ROSE_STATIC_ASSERT(VectorT::type_length == NumCol, "r_size dimension should be equal to matrix column count.");
 	MatBase<T, NumCol, NumRow> result;
 	unroll<NumCol>([&](auto i) { result[i] = math::normalize_and_get_length(a[i], r_size[i]); });
 	return result;

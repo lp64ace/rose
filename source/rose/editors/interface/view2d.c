@@ -34,6 +34,20 @@ float UI_view2d_view_to_region_y(const View2D *v2d, float y) {
 /** \} */
 
 /* -------------------------------------------------------------------- */
+/** \name Utilities
+ * \{ */
+
+float view2d_scale_get_x(const View2D *v2d) {
+	return LIB_rcti_size_x(&v2d->mask) / LIB_rctf_size_x(&v2d->cur);
+}
+
+float view2d_scale_get_y(const View2D *v2d) {
+	return LIB_rcti_size_y(&v2d->mask) / LIB_rctf_size_y(&v2d->cur);
+}
+
+/** \} */
+
+/* -------------------------------------------------------------------- */
 /** \name View2D Refresh and Validation (Spatial)
  * \{ */
 

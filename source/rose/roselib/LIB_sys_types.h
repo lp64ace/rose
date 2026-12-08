@@ -10,6 +10,9 @@
 #include <string.h>
 #include <uchar.h>
 
+#undef min
+#undef max
+
 #if __cplusplus
 extern "C" {
 #endif

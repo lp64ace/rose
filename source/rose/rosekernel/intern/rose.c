@@ -17,14 +17,13 @@ UserDef U;
  * \{ */
 
 extern const Theme U_theme_default;
-extern const Theme U_theme_xp;
 
 void KER_rose_free() {
 	KER_rose_globals_clear();
 }
 
 void KER_rose_userdef_init() {
-	const Theme *const themes[] = {&U_theme_default, &U_theme_xp};
+	const Theme *const themes[] = {&U_theme_default};
 
 	for (size_t index = 0; index < ARRAY_SIZE(themes); index++) {
 		Theme *theme = MEM_mallocN(sizeof(Theme), "DefaultTheme");

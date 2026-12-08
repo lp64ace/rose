@@ -58,6 +58,7 @@ set(LIB
 
 	# External Library Dependencies
 	${PTHREADS_LIBRARIES}
+	${TBB_LIBRARIES}
 	
 )
 
@@ -80,11 +81,22 @@ if(GLEW_BINARIES)
 	endforeach()
 endif()
 
-if(TBB_BINARIES)
-	foreach(BINARY_PATH ${TBB_BINARIES})
+if(TBB_LIBRARIES_NDEBUG)
+	foreach(BINARY_PATH ${TBB_LIBRARIES_NDEBUG})
 		get_filename_component(BINARY_NAME ${BINARY_PATH} NAME)
 		add_custom_command(TARGET rose POST_BUILD
-			COMMAND ${CMAKE_COMMAND} -E copy_if_different
+			COMMAND "$<$<NOT:$<CONFIG:Debug>>:${CMAKE_COMMAND}>" -E copy_if_different
+				${BINARY_PATH}
+				$<TARGET_FILE_DIR:rose>/${BINARY_NAME}
+		)
+	endforeach()
+endif()
+
+if(TBB_BINARIES_DEBUG)
+	foreach(BINARY_PATH ${TBB_BINARIES_DEBUG})
+		get_filename_component(BINARY_NAME ${BINARY_PATH} NAME)
+		add_custom_command(TARGET rose POST_BUILD
+			COMMAND $<$<CONFIG:Debug>:${CMAKE_COMMAND}> -E copy_if_different
 				${BINARY_PATH}
 				$<TARGET_FILE_DIR:rose>/${BINARY_NAME}
 		)

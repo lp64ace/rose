@@ -189,6 +189,11 @@ int RNA_property_float_clamp(struct PointerRNA *ptr, struct PropertyRNA *propert
 int RNA_property_enum_get(struct PointerRNA *ptr, struct PropertyRNA *prop);
 void RNA_property_enum_set(struct PointerRNA *ptr, struct PropertyRNA *prop, int value);
 int RNA_property_enum_get_default(struct PointerRNA *ptr, struct PropertyRNA *prop);
+void RNA_property_enum_items(struct rContext *C, struct PointerRNA *ptr, struct PropertyRNA *prop, const EnumPropertyItem **r_item, int *r_total, bool *r_free);
+
+bool RNA_property_enum_item_from_value_get(struct rContext *C, struct PointerRNA *ptr, struct PropertyRNA *prop, const int value, EnumPropertyItem *r_item);
+
+int RNA_enum_from_value(const EnumPropertyItem *item, int value);
 
 int RNA_enum_get(struct PointerRNA *ptr, const char *name);
 void RNA_enum_set(struct PointerRNA *ptr, const char *name, int value);

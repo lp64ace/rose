@@ -106,6 +106,9 @@ void immUniformColor4ubv(const unsigned char rgba[4]);
 /** Same as #immBindShader but uses a builtin shader instead. */
 void immBindBuiltinProgram(BuiltinShader shader_id);
 
+/** Extend #immUniformColor to take Rose's themes. */
+void immUniformThemeColor(int colorid);
+
 #if defined(__cplusplus)
 }
 #endif

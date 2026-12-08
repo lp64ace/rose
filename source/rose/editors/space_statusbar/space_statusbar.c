@@ -62,10 +62,11 @@ ROSE_STATIC void statusbar_header_region_layout(rContext *C, ARegion *region) {
 
 	uiBlock *block;
 	uiBut *but;
-	if ((block = UI_block_begin(C, region, "STATUSBAR_menu"))) {
+	if ((block = UI_block_begin(C, region, "STATUSBAR_menu", UI_EMBOSS_EMBOSS))) {
 		uiLayout *root = UI_block_layout(block, UI_LAYOUT_HORIZONTAL, ITEM_LAYOUT_COL, 0, region->sizey, 0, 0);
 		uiLayout *layout = UI_layout_row(root, PIXELSIZE);
-		but = uiDefBut(block, UI_BTYPE_TEXT, ICON_NONE, "(null)", 0, 0, 4 * UI_UNIT_X, UI_UNIT_Y, &window->runtime.last.frames_per_second, UI_POINTER_FLT, INT_MIN, INT_MAX, UI_BUT_TEXT_LEFT);
+		but = uiDefBut(block, BUTTP2(UI_BTYPE_LABEL, UI_POINTER_FLOAT), "", 0, 0, 3 * UI_UNIT_X, UI_UNIT_Y, &window->runtime.last.frames_per_second, 0.0f, INT_MAX);
+		uiButEnableDrawFlag(but, UI_BUT_TEXT_LEFT);
 		UI_block_end(C, block);
 	}
 }
@@ -96,7 +97,7 @@ void ED_spacetype_statusbar() {
 		LIB_addtail(&st->regiontypes, art);
 		art->regionid = RGN_TYPE_HEADER;
 		art->layout = statusbar_header_region_layout;
-		art->draw = NULL;
+		art->draw = ED_region_header_draw;
 		art->init = ED_region_header_init;
 		art->exit = ED_region_header_exit;
 		art->keymapflag = ED_KEYMAP_UI;

@@ -34,6 +34,7 @@ set(SRC
 	intern/wm_keymap.c
 	intern/wm_handler.c
 	intern/wm_operator.c
+	intern/wm_panel_type.c
 	intern/wm_window.c
 )
 

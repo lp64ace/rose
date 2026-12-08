@@ -58,22 +58,17 @@ const unsigned char *UI_GetThemeColorPtr(Theme *theme, int spacetype, int color)
 					ROSE_assert_unreachable();
 				}
 			} break;
-			case TH_BACK_HI: {
-				if (ELEM(theme_state.regionid, RGN_TYPE_WINDOW, RGN_TYPE_UI, RGN_TYPE_TOOLS)) {
-					cp = ts->back;
-				}
-				else if (ELEM(theme_state.regionid, RGN_TYPE_HEADER, RGN_TYPE_EXECUTE, RGN_TYPE_FOOTER)) {
-					cp = ts->header_hi;
-				}
-				else {
-					ROSE_assert_unreachable();
-				}
-			} break;
 			case TH_TEXT: {
 				cp = ts->text;
 			} break;
 			case TH_TEXT_HI: {
 				cp = ts->text_hi;
+			} break;
+			case TH_WIDGET_EMBOSS: {
+				cp = theme->tui.widget_emboss;
+			} break;
+			case TH_WIDGET_TEXT_CURSOR: {
+				cp = theme->tui.widget_text_cursor;
 			} break;
 		}
 
@@ -107,10 +102,19 @@ void UI_GetThemeColor3fv(int colorid, float col[3]) {
 	col[1] = ((float)cp[1]) / 255.0f;
 	col[2] = ((float)cp[2]) / 255.0f;
 }
+
 void UI_GetThemeColor4fv(int colorid, float col[4]) {
 	const unsigned char *cp = UI_GetThemeColorPtr(theme_state.theme, theme_state.spacetype, colorid);
 	col[0] = ((float)cp[0]) / 255.0f;
 	col[1] = ((float)cp[1]) / 255.0f;
 	col[2] = ((float)cp[2]) / 255.0f;
 	col[3] = ((float)cp[3]) / 255.0f;
+}
+
+void UI_GetThemeColor4ubv(int colorid, unsigned char col[4]) {
+	const unsigned char *cp = UI_GetThemeColorPtr(theme_state.theme, theme_state.spacetype, colorid);
+	col[0] = cp[0];
+	col[1] = cp[1];
+	col[2] = cp[2];
+	col[3] = cp[3];
 }

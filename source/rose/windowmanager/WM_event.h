@@ -200,7 +200,11 @@ enum {
 
 	/* Misc Rose internals: 0x502x. */
 	EVT_FILESELECT = 0x5020, /* 20512 */
+	EVT_BUT_OPEN = 0x5021,	 /* 20513 */
 	EVT_MODAL_MAP = 0x5022,  /* 20514 */
+
+	/* When value is 0, re-activate, when 1, don't re-activate the button under the cursor. */
+	EVT_BUT_CANCEL = 0x5024, /* 20516 */
 };
 
 /* clang-format off */

@@ -139,6 +139,23 @@ ROSE_INLINE SpaceLink *view3d_duplicate(SpaceLink *sl) {
 /** \} */
 
 /* -------------------------------------------------------------------- */
+/** \name View3D Header Region Methods
+ * \{ */
+
+ROSE_INLINE void view3d_header_region_draw(rContext *C, ARegion *region) {
+	ED_region_header_draw(C, region);
+
+	uiBlock *block;
+	if ((block = UI_block_begin(C, region, "VIEW3D_HT_header", UI_EMBOSS_EMBOSS))) {
+		uiLayout *layout = UI_block_layout(block, UI_LAYOUT_HORIZONTAL, ITEM_LAYOUT_COL, 0, 0, region->sizex, 0);
+		template_header(layout, C);
+		UI_block_end(C, block);
+	}
+}
+
+/** \} */
+
+/* -------------------------------------------------------------------- */
 /** \name View3D Main Region Methods
  * \{ */
 
@@ -158,7 +175,7 @@ ROSE_INLINE void view3d_main_region_init(WindowManager *wm, ARegion *region) {
 ROSE_INLINE void view3d_main_region_layout(rContext *C, ARegion *region) {
 	uiBlock *block;
 	uiBut *but;
-	if ((block = UI_block_begin(C, region, "VIEW3D_block"))) {
+	if ((block = UI_block_begin(C, region, "VIEW3D_block", UI_EMBOSS_EMBOSS))) {
 		UI_block_end(C, block);
 	}
 }
@@ -194,6 +211,8 @@ void ED_view3d_draw_setup_view(ARegion *region, const float viewmat[4][4], const
 }
 
 ROSE_INLINE void view3d_main_region_draw(rContext *C, ARegion *region) {
+	ED_region_default_draw(C, region);
+
 	GPU_matrix_push();
 	GPU_matrix_identity_set();
 	GPU_matrix_push_projection();
@@ -236,7 +255,7 @@ void ED_spacetype_view3d() {
 		ARegionType *art = MEM_callocN(sizeof(ARegionType), "View3D::ARegionType::Header");
 		LIB_addtail(&st->regiontypes, art);
 		art->regionid = RGN_TYPE_HEADER;
-		art->draw = ED_region_header_draw;
+		art->draw = view3d_header_region_draw;
 		art->init = ED_region_header_init;
 		art->exit = ED_region_header_exit;
 		art->keymapflag = ED_KEYMAP_UI;

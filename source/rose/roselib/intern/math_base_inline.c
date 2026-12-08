@@ -29,6 +29,14 @@ ROSE_INLINE double interpd(double target, double origin, double fac) {
 	return (fac * target) + (1.0 - fac) * origin;
 }
 
+ROSE_INLINE float smoothminf(float a, float b, float c) {
+	if (c != 0.0f) {
+		float h = ROSE_MAX(c - fabsf(a - b), 0.0f) / c;
+		return ROSE_MIN(a, b) - h * h * h * c * (1.0f / 6.0f);
+	}
+	return ROSE_MIN(a, b);
+}
+
 ROSE_INLINE unsigned char unit_float_to_uchar_clamp(float val) {
 	return (unsigned char)(((val <= 0.0f) ? 0 : ((val > (1.0f - 0.5f / 255.0f)) ? 255 : ((255.0f * val) + 0.5f))));
 }

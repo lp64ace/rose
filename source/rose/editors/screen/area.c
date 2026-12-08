@@ -10,6 +10,9 @@
 #include "GPU_state.h"
 #include "GPU_vertex_buffer.h"
 
+#include "RNA_access.h"
+#include "RNA_prototypes.h"
+
 #include "ED_screen.h"
 
 #include "UI_interface.h"
@@ -387,24 +390,25 @@ ROSE_INLINE void region_azones_add(const Screen *screen, ScrArea *area, ARegion 
 /** \name Area
  * \{ */
 
-ROSE_INLINE void area_calc_totrct(ScrArea *area, const rcti *window_rect) {
-	int px = PIXELSIZE;
+ROSE_INLINE void area_calc_totrct(const Screen *screen, ScrArea *area, const rcti *window_rect) {
+	const int px = PIXELSIZE;
 
 	area->totrct.xmin = area->v1->vec.x;
 	area->totrct.xmax = area->v4->vec.x;
 	area->totrct.ymin = area->v1->vec.y;
 	area->totrct.ymax = area->v2->vec.y;
 
-	if (area->totrct.xmin > window_rect->xmin) {
-		area->totrct.xmin += px;
-	}
-	if (area->totrct.xmax < (window_rect->xmax - 1)) {
-		area->totrct.xmax -= px;
-	}
-	if (area->totrct.ymin > window_rect->ymin) {
-		area->totrct.ymin += px;
-	}
-	if (area->totrct.ymax < (window_rect->ymax - 1)) {
+	if (!ED_area_is_global(area) && !screen->temp && !LIB_listbase_is_single(&screen->areabase)) {
+		if (area->totrct.xmin > window_rect->xmin) {
+			area->totrct.xmin += px;
+		}
+		if (area->totrct.xmax < (window_rect->xmax - 1)) {
+			area->totrct.xmax -= px;
+		}
+		if (area->totrct.ymin > window_rect->ymin) {
+			area->totrct.ymin += px;
+		}
+
 		area->totrct.ymax -= px;
 	}
 
@@ -484,11 +488,13 @@ ROSE_STATIC void region_rect_recursive(ScrArea *area, ARegion *region, rcti *rem
 		alignment = RGN_ALIGN_NONE;
 	}
 
-	if (region->sizex == 0 && region->type->prefsizex == 0) {
-		region->type->prefsizex = PIXELSIZE * AREAMINX;
-	}
-	if (region->sizey == 0 && region->type->prefsizey == 0) {
-		region->type->prefsizey = UI_UNIT_Y;
+	if ((region->flag & RGN_FLAG_DYNAMIC_SIZE) && !(region->type->layout)) {
+		if (region->sizex == 0 && region->type->prefsizex == 0) {
+			region->type->prefsizex = AREAMINX;
+		}
+		if (region->sizey == 0 && region->type->prefsizey == 0) {
+			region->type->prefsizey = UI_UNIT_Y;
+		}
 	}
 
 	int prefsizex = PIXELSIZE * ((region->sizex > 1) ? region->sizex + 0.5f : region->type->prefsizex);
@@ -508,20 +514,18 @@ ROSE_STATIC void region_rect_recursive(ScrArea *area, ARegion *region, rcti *rem
 		const int size_min[2] = {UI_UNIT_X, UI_UNIT_Y};
 		rcti overlap_remainder_margin;
 		memcpy(&overlap_remainder_margin, overlap_remainder, sizeof(rcti));
-
 		int sizex = ROSE_MAX(0, LIB_rcti_size_x(overlap_remainder) - UI_UNIT_X / 2);
 		int sizey = ROSE_MAX(0, LIB_rcti_size_y(overlap_remainder) - UI_UNIT_Y / 2);
-		LIB_rcti_resize(&overlap_remainder_margin, sizex, sizey);
 		region->winrct.xmin = overlap_remainder_margin.xmin;
 		region->winrct.ymin = overlap_remainder_margin.ymin;
 		region->winrct.xmax = region->winrct.xmin + prefsizex - 1;
 		region->winrct.ymax = region->winrct.ymin + prefsizey - 1;
-		LIB_rcti_isect(&region->winrct, &overlap_remainder_margin, &region->winrct);
+		LIB_rcti_resize(&overlap_remainder_margin, sizex, sizey);
 
 		if (LIB_rcti_size_x(&region->winrct) != prefsizex - 1) {
 			region->flag |= RGN_FLAG_SIZE_CLAMP_X;
 		}
-		if (LIB_rcti_size_y(&region->winrct) != prefsizex - 1) {
+		if (LIB_rcti_size_y(&region->winrct) != prefsizey - 1) {
 			region->flag |= RGN_FLAG_SIZE_CLAMP_Y;
 		}
 
@@ -545,7 +549,7 @@ ROSE_STATIC void region_rect_recursive(ScrArea *area, ARegion *region, rcti *rem
 	else if (ELEM(alignment, RGN_ALIGN_TOP, RGN_ALIGN_BOTTOM)) {
 		rcti *winrct = (region->overlap) ? overlap_remainder : remainder;
 
-		if ((prefsizey == 0) || (rct_fits(winrct, SCREEN_AXIS_V, prefsizey) < 0)) {
+		if ((prefsizey == 0) || (rct_fits(winrct, SCREEN_AXIS_V, prefsizey) < -2 * PIXELSIZE)) {
 			region->flag |= RGN_FLAG_TOO_SMALL;
 		}
 		else {
@@ -559,11 +563,11 @@ ROSE_STATIC void region_rect_recursive(ScrArea *area, ARegion *region, rcti *rem
 
 			if (alignment == RGN_ALIGN_TOP) {
 				region->winrct.ymin = region->winrct.ymax - prefsizey + 1;
-				winrct->ymax = region->winrct.ymin;
+				winrct->ymax = region->winrct.ymin - 1;
 			}
 			else {
 				region->winrct.ymax = region->winrct.ymin + prefsizey - 1;
-				winrct->ymin = region->winrct.ymax;
+				winrct->ymin = region->winrct.ymax + 1;
 			}
 			LIB_rcti_sanitize(winrct);
 		}
@@ -585,11 +589,11 @@ ROSE_STATIC void region_rect_recursive(ScrArea *area, ARegion *region, rcti *rem
 
 			if (alignment == RGN_ALIGN_RIGHT) {
 				region->winrct.xmin = region->winrct.xmax - prefsizex + 1;
-				winrct->xmax = region->winrct.xmin;
+				winrct->xmax = region->winrct.xmin - 1;
 			}
 			else {
 				region->winrct.xmax = region->winrct.xmin + prefsizex - 1;
-				winrct->xmin = region->winrct.xmax;
+				winrct->xmin = region->winrct.xmax + 1;
 			}
 			LIB_rcti_sanitize(winrct);
 		}
@@ -664,6 +668,13 @@ ROSE_STATIC void region_rect_recursive(ScrArea *area, ARegion *region, rcti *rem
 	region->sizex = LIB_rcti_size_x(&region->winrct) + 1;
 	region->sizey = LIB_rcti_size_y(&region->winrct) + 1;
 
+	if (region->sizex > 1) {
+		region->sizex = (region->sizex + 0.5f) / PIXELSIZE;
+	}
+	if (region->sizey > 1) {
+		region->sizey = (region->sizey + 0.5f) / PIXELSIZE;
+	}
+
 	if ((region->flag & (RGN_FLAG_HIDDEN | RGN_FLAG_TOO_SMALL)) != 0) {
 		rcti *winrct = (region->overlap) ? overlap_remainder : remainder;
 
@@ -699,6 +710,15 @@ ROSE_STATIC void region_rect_recursive(ScrArea *area, ARegion *region, rcti *rem
 	}
 
 	region_rect_recursive(area, region->next, remainder, overlap_remainder, quad);
+
+	if (region->sizex != prev_winx || region->sizey != prev_winy) {
+		if (area->spacetype == SPACE_VIEW3D) {
+			ED_region_tag_redraw(region);
+		}
+		else {
+			ED_region_tag_redraw_no_rebuild(region);
+		}
+	}
 }
 
 ScrArea *ED_screen_temp_space_open(rContext *C, const char *title, const rcti *rect, int space_type) {
@@ -842,7 +862,7 @@ void ED_area_init(WindowManager *wm, wmWindow *window, ScrArea *area) {
 
 	rcti window_rect;
 	WM_window_rect_calc(window, &window_rect);
-	area_calc_totrct(area, &window_rect);
+	area_calc_totrct(screen, area, &window_rect);
 
 	rcti rect;
 	rcti overlap_rect;
@@ -989,6 +1009,17 @@ int ED_area_header_size_y(const ScrArea *area) {
 	return UI_UNIT_Y;
 }
 
+int ED_area_header_switch_button(const rContext *C, uiBlock *block, int yco) {
+	ScrArea *area = CTX_wm_area(C);
+	Screen *screen = CTX_wm_screen(C);
+
+	int xco = 0.4 * UI_UNIT_X;
+
+	PointerRNA ptr = RNA_pointer_create_discrete(&screen->id, &RNA_Area, area);
+	uiDefBut_RNA(block, UI_BTYPE_MENU, "", xco, yco, UI_UNIT_X, UI_UNIT_Y, &ptr, "type", 0, 0, 0);
+	return xco + 1.1f * UI_UNIT_X;
+}
+
 void screen_area_spacelink_add(ScrArea *area, int spacetype) {
 	SpaceType *st = KER_spacetype_from_id(spacetype);
 	SpaceLink *slink = st->create(area);
@@ -1026,7 +1057,7 @@ void ED_area_update_region_sizes(WindowManager *wm, wmWindow *window, ScrArea *a
 
 	rcti window_rect;
 	WM_window_rect_calc(window, &window_rect);
-	area_calc_totrct(area, &window_rect);
+	area_calc_totrct(screen, area, &window_rect);
 
 	rcti rect;
 	rcti overlap_rect;

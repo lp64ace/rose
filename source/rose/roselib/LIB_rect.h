@@ -40,21 +40,32 @@ int LIB_rcti_length_x(const rcti *rect, int x);
  */
 int LIB_rcti_length_y(const rcti *rect, int y);
 
+void LIB_rctf_scale(struct rctf *rect, float value);
+
 void LIB_rctf_sanitize(struct rctf *rect);
 void LIB_rcti_sanitize(struct rcti *rect);
 
 void LIB_rctf_resize(struct rctf *rect, float x, float y);
 void LIB_rcti_resize(struct rcti *rect, int x, int y);
 
+void LIB_rcti_pad(struct rcti *rect, int pad_x, int pad_y);
+void LIB_rctf_pad(struct rctf *rect, float pad_x, float pad_y);
+
 void LIB_rctf_translate(struct rctf *rect, float x, float y);
 void LIB_rcti_translate(struct rcti *rect, int x, int y);
 
+bool LIB_rcti_is_empty(const rcti *rect);
+bool LIB_rctf_is_empty(const rctf *rect);
 bool LIB_rctf_isect(const rctf *src1, const rctf *src2, rctf *dest);
 bool LIB_rcti_isect(const rcti *src1, const rcti *src2, rcti *dest);
 bool LIB_rctf_isect_pt(const rctf *rect, const float x, const float y);
 bool LIB_rcti_isect_pt(const rcti *rect, const int x, const int y);
 bool LIB_rctf_isect_pt_v(const rctf *rect, const float v[2]);
 bool LIB_rcti_isect_pt_v(const rcti *rect, const int v[2]);
+bool LIB_rctf_isect_rect_x(const struct rctf *src1, const struct rctf *src2, float range_x[2]);
+bool LIB_rctf_isect_rect_y(const struct rctf *src1, const struct rctf *src2, float range_y[2]);
+bool LIB_rcti_isect_rect_x(const struct rcti *src1, const struct rcti *src2, int range_x[2]);
+bool LIB_rcti_isect_rect_y(const struct rcti *src1, const struct rcti *src2, int range_y[2]);
 
 void LIB_rctf_union(rctf *rct_a, const rctf *rct_b);
 void LIB_rcti_union(rcti *rct_a, const rcti *rct_b);
@@ -64,6 +75,17 @@ void LIB_rcti_union(rcti *rct_a, const rcti *rct_b);
 /* -------------------------------------------------------------------- */
 /** \name Comparison Methods
  * \{ */
+
+/**
+ * Clamp \a rect within \a rect_bounds, setting \a r_xy to the offset.
+ *
+ * Keeps the top left corner within the bounds, which for user interface
+ * elements is typically where the most important information is.
+ *
+ * \return true if a change is made.
+ */
+bool LIB_rctf_clamp(struct rctf *rect, const struct rctf *rect_bounds, float r_xy[2]);
+bool LIB_rcti_clamp(struct rcti *rect, const struct rcti *rect_bounds, int r_xy[2]);
 
 bool LIB_rctf_compare(const struct rctf *rect_a, const struct rctf *rect_b, float limit);
 bool LIB_rcti_compare(const struct rcti *rect_a, const struct rcti *rect_b);

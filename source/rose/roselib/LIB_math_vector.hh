@@ -92,14 +92,14 @@ template<typename T, int Size> [[nodiscard]] inline VecBase<T, Size> step(const 
 template<typename T, int Size> [[nodiscard]] inline VecBase<T, Size> mod(const VecBase<T, Size> &a, const VecBase<T, Size> &b) {
 	VecBase<T, Size> result;
 	for (int i = 0; i < Size; i++) {
-		BLI_assert(b[i] != 0);
+		ROSE_assert(b[i] != 0);
 		result[i] = math::mod(a[i], b[i]);
 	}
 	return result;
 }
 
 template<typename T, int Size> [[nodiscard]] inline VecBase<T, Size> mod(const VecBase<T, Size> &a, const T &b) {
-	BLI_assert(b != 0);
+	ROSE_assert(b != 0);
 	VecBase<T, Size> result;
 	for (int i = 0; i < Size; i++) {
 		result[i] = math::mod(a[i], b);
@@ -174,8 +174,8 @@ template<typename T, int Size> [[nodiscard]] inline VecBase<T, Size> exp(const V
 template<typename T, int Size> [[nodiscard]] inline VecBase<T, Size> ceil_to_multiple(const VecBase<T, Size> &a, const VecBase<T, Size> &b) {
 	VecBase<T, Size> result;
 	for (int i = 0; i < Size; i++) {
-		BLI_assert(a[i] >= 0);
-		BLI_assert(b[i] > 0);
+		ROSE_assert(a[i] >= 0);
+		ROSE_assert(b[i] > 0);
 		result[i] = ((a[i] + b[i] - 1) / b[i]) * b[i];
 	}
 	return result;
@@ -188,8 +188,8 @@ template<typename T, int Size> [[nodiscard]] inline VecBase<T, Size> ceil_to_mul
 template<typename T, int Size> [[nodiscard]] inline VecBase<T, Size> divide_ceil(const VecBase<T, Size> &a, const VecBase<T, Size> &b) {
 	VecBase<T, Size> result;
 	for (int i = 0; i < Size; i++) {
-		BLI_assert(a[i] >= 0);
-		BLI_assert(b[i] > 0);
+		ROSE_assert(a[i] >= 0);
+		ROSE_assert(b[i] > 0);
 		result[i] = (a[i] + b[i] - 1) / b[i];
 	}
 	return result;
@@ -353,7 +353,7 @@ template<typename T, int Size> [[nodiscard]] inline T distance(const VecBase<T, 
 }
 
 template<typename T, int Size> [[nodiscard]] inline VecBase<T, Size> reflect(const VecBase<T, Size> &incident, const VecBase<T, Size> &normal) {
-	BLI_assert(is_unit_scale(normal));
+	ROSE_assert(is_unit_scale(normal));
 	return incident - 2.0 * dot(normal, incident) * normal;
 }
 

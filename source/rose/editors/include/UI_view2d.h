@@ -80,6 +80,16 @@ void UI_view2d_scrollers_draw(View2D *v2d, const rcti *mask_custom);
 
 /** \} */
 
+
+/* -------------------------------------------------------------------- */
+/** \name Utilities
+ * \{ */
+
+float view2d_scale_get_x(const struct View2D *v2d);
+float view2d_scale_get_y(const struct View2D *v2d);
+
+/** \} */
+
 /* -------------------------------------------------------------------- */
 /** \name Scroll-bar Utilities
  * \{ */

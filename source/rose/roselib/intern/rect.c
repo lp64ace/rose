@@ -92,6 +92,17 @@ int LIB_rcti_length_y(const rcti *rect, int y) {
 	return 0;
 }
 
+void LIB_rctf_scale(rctf *rect, float scale) {
+	const float cent_x = LIB_rctf_cent_x(rect);
+	const float cent_y = LIB_rctf_cent_y(rect);
+	const float size_x_half = LIB_rctf_size_x(rect) * (scale * 0.5f);
+	const float size_y_half = LIB_rctf_size_y(rect) * (scale * 0.5f);
+	rect->xmin = cent_x - size_x_half;
+	rect->ymin = cent_y - size_y_half;
+	rect->xmax = cent_x + size_x_half;
+	rect->ymax = cent_y + size_y_half;
+}
+
 void LIB_rctf_sanitize(rctf *rect) {
 	if (rect->xmin > rect->xmax) {
 		SWAP(float, rect->xmin, rect->xmax);
@@ -124,6 +135,20 @@ void LIB_rcti_resize(rcti *rect, int x, int y) {
 	rect->ymax = rect->ymin + y;
 }
 
+void LIB_rcti_pad(rcti *rect, int pad_x, int pad_y) {
+	rect->xmin -= pad_x;
+	rect->ymin -= pad_y;
+	rect->xmax += pad_x;
+	rect->ymax += pad_y;
+}
+
+void LIB_rctf_pad(rctf *rect, float pad_x, float pad_y) {
+	rect->xmin -= pad_x;
+	rect->ymin -= pad_y;
+	rect->xmax += pad_x;
+	rect->ymax += pad_y;
+}
+
 void LIB_rctf_translate(struct rctf *rect, float x, float y) {
 	rect->xmin += x;
 	rect->xmax += x;
@@ -135,6 +160,13 @@ void LIB_rcti_translate(struct rcti *rect, int x, int y) {
 	rect->xmax += x;
 	rect->ymin += y;
 	rect->ymax += y;
+}
+
+bool LIB_rcti_is_empty(const rcti *rect) {
+	return ((rect->xmax <= rect->xmin) || (rect->ymax <= rect->ymin));
+}
+bool LIB_rctf_is_empty(const rctf *rect) {
+	return ((rect->xmax <= rect->xmin) || (rect->ymax <= rect->ymin));
 }
 
 bool LIB_rctf_isect(const rctf *src1, const rctf *src2, rctf *dest) {
@@ -229,6 +261,82 @@ bool LIB_rcti_isect_pt_v(const rcti *rect, const int v[2]) {
 	return false;
 }
 
+bool LIB_rctf_isect_rect_x(const rctf *src1, const rctf *src2, float range_x[2]) {
+	const float xmin = (src1->xmin) > (src2->xmin) ? (src1->xmin) : (src2->xmin);
+	const float xmax = (src1->xmax) < (src2->xmax) ? (src1->xmax) : (src2->xmax);
+
+	if (xmax >= xmin) {
+		if (range_x) {
+			range_x[0] = xmin;
+			range_x[1] = xmax;
+		}
+		return true;
+	}
+
+	if (range_x) {
+		range_x[0] = 0;
+		range_x[1] = 0;
+	}
+	return false;
+}
+
+bool LIB_rctf_isect_rect_y(const rctf *src1, const rctf *src2, float range_y[2]) {
+	const float ymin = (src1->ymin) > (src2->ymin) ? (src1->ymin) : (src2->ymin);
+	const float ymax = (src1->ymax) < (src2->ymax) ? (src1->ymax) : (src2->ymax);
+
+	if (ymax >= ymin) {
+		if (range_y) {
+			range_y[0] = ymin;
+			range_y[1] = ymax;
+		}
+		return true;
+	}
+
+	if (range_y) {
+		range_y[0] = 0;
+		range_y[1] = 0;
+	}
+	return false;
+}
+
+bool LIB_rcti_isect_rect_x(const rcti *src1, const rcti *src2, int range_x[2]) {
+	const int xmin = (src1->xmin) > (src2->xmin) ? (src1->xmin) : (src2->xmin);
+	const int xmax = (src1->xmax) < (src2->xmax) ? (src1->xmax) : (src2->xmax);
+
+	if (xmax >= xmin) {
+		if (range_x) {
+			range_x[0] = xmin;
+			range_x[1] = xmax;
+		}
+		return true;
+	}
+
+	if (range_x) {
+		range_x[0] = 0;
+		range_x[1] = 0;
+	}
+	return false;
+}
+
+bool LIB_rcti_isect_rect_y(const rcti *src1, const rcti *src2, int range_y[2]) {
+	const int ymin = (src1->ymin) > (src2->ymin) ? (src1->ymin) : (src2->ymin);
+	const int ymax = (src1->ymax) < (src2->ymax) ? (src1->ymax) : (src2->ymax);
+
+	if (ymax >= ymin) {
+		if (range_y) {
+			range_y[0] = ymin;
+			range_y[1] = ymax;
+		}
+		return true;
+	}
+
+	if (range_y) {
+		range_y[0] = 0;
+		range_y[1] = 0;
+	}
+	return false;
+}
+
 void LIB_rctf_union(rctf *rct_a, const rctf *rct_b) {
 	if (rct_a->xmin > rct_b->xmin) {
 		rct_a->xmin = rct_b->xmin;
@@ -264,6 +372,68 @@ void LIB_rcti_union(rcti *rct_a, const rcti *rct_b) {
 /* -------------------------------------------------------------------- */
 /** \name Comparison Methods
  * \{ */
+
+bool LIB_rctf_clamp(struct rctf *rect, const struct rctf *rect_bounds, float r_xy[2]) {
+	bool changed = false;
+
+	r_xy[0] = 0.0f;
+	r_xy[1] = 0.0f;
+
+	if (rect->xmax > rect_bounds->xmax) {
+		float ofs = rect_bounds->xmax - rect->xmax;
+		rect->xmin += ofs;
+		rect->xmax += ofs;
+		r_xy[0] += ofs;
+		changed = true;
+	}
+
+	if (rect->xmin < rect_bounds->xmin) {
+		float ofs = rect_bounds->xmin - rect->xmin;
+		rect->xmin += ofs;
+		rect->xmax += ofs;
+		r_xy[0] += ofs;
+		changed = true;
+	}
+
+	if (rect->ymin < rect_bounds->ymin) {
+		float ofs = rect_bounds->ymin - rect->ymin;
+		rect->ymin += ofs;
+		rect->ymax += ofs;
+		r_xy[1] += ofs;
+		changed = true;
+	}
+
+	if (rect->ymax > rect_bounds->ymax) {
+		float ofs = rect_bounds->ymax - rect->ymax;
+		rect->ymin += ofs;
+		rect->ymax += ofs;
+		r_xy[1] += ofs;
+		changed = true;
+	}
+
+	return changed;
+}
+
+bool LIB_rcti_clamp(struct rcti *rect, const struct rcti *rect_bounds, int r_xy[2]) {
+	bool changed = false;
+	if (r_xy[0] < rect->xmin) {
+		r_xy[0] = rect->xmin;
+		changed = true;
+	}
+	if (r_xy[0] > rect->xmax) {
+		r_xy[0] = rect->xmax;
+		changed = true;
+	}
+	if (r_xy[1] < rect->ymin) {
+		r_xy[1] = rect->ymin;
+		changed = true;
+	}
+	if (r_xy[1] > rect->ymax) {
+		r_xy[1] = rect->ymax;
+		changed = true;
+	}
+	return changed;
+}
 
 bool LIB_rctf_compare(const rctf *rect_a, const rctf *rect_b, float limit) {
 	if (fabsf(rect_a->xmin - rect_b->xmin) <= limit) {

@@ -65,12 +65,12 @@ void ED_region_exit(rContext *C, ARegion *region) {
 }
 
 void ED_region_update_rect(ARegion *region) {
-	region->sizex = LIB_rcti_size_x(&region->winrct);
-	region->sizey = LIB_rcti_size_y(&region->winrct);
+	region->sizex = LIB_rcti_size_x(&region->winrct) + 1;
+	region->sizey = LIB_rcti_size_y(&region->winrct) + 1;
 }
 
 void ED_panel_do_draw(rContext *C, ARegion *region, ListBase *lb, PanelType *pt, Panel *panel, int w, int em) {
-	uiBlock *block = UI_block_begin(C, region, pt->idname);
+	uiBlock *block = UI_block_begin(C, region, pt->idname, UI_EMBOSS_EMBOSS);
 
 	int h = 0;
 
@@ -221,18 +221,11 @@ void ED_region_do_layout(rContext *C, ARegion *region) {
 	region->flag &= ~RGN_FLAG_LAYOUT;
 }
 
-ROSE_INLINE void region_clear(rContext *C, ARegion *region) {
+ROSE_INLINE void region_clear(rContext *C, ARegion *region, const int colorid) {
 	ScrArea *area = CTX_wm_area(C);
 	
 	float back[4];
-	
-	if (area && ED_area_is_global(area)) {
-		UI_GetThemeColor4fv(TH_BACK_HI, back);
-	}
-	else {
-		UI_GetThemeColor4fv(TH_BACK, back);
-	}
-
+	UI_GetThemeColor4fv(colorid, back);
 	GPUTexture *texture = WM_draw_region_texture(region, 0);
 
 	if (texture) {
@@ -246,6 +239,10 @@ ROSE_INLINE void region_clear(rContext *C, ARegion *region) {
 void ED_region_panels_draw(rContext *C, ARegion *region) {
 	View2D *v2d = &region->v2d;
 	const float aspect = LIB_rctf_size_y(&region->v2d.cur) / (LIB_rcti_size_y(&region->v2d.mask) + 1);
+
+	if (region->alignment != RGN_ALIGN_FLOAT) {
+		region_clear(C, region, TH_BACK);
+	}
 
 	/* reset line width for drawing tabs */
 	GPU_line_width(1.0f);
@@ -277,8 +274,6 @@ void ED_region_do_draw(rContext *C, ARegion *region) {
 
 	GPU_matrix_push();
 	GPU_matrix_push_projection();
-
-	region_clear(C, region);
 	
 	if (!LIB_listbase_is_empty(&region->panels)) {
 		ED_region_panels_draw(C, region);
@@ -317,6 +312,7 @@ void ED_region_header_exit(WindowManager *wm, ARegion *region) {
 }
 
 void ED_region_header_draw(rContext *C, ARegion *region) {
+	region_clear(C, region, TH_BACK);
 }
 
 void ED_region_default_init(WindowManager *wm, ARegion *region) {
@@ -327,6 +323,7 @@ void ED_region_default_exit(WindowManager *wm, ARegion *region) {
 }
 
 void ED_region_default_draw(rContext *C, ARegion *region) {
+	region_clear(C, region, TH_BACK);
 }
 
 void ED_region_cursor_set(struct wmWindow *window, struct ScrArea *area, struct ARegion *region) {

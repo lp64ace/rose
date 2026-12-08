@@ -1,0 +1,1646 @@
+#include "MEM_guardedalloc.h"
+
+#include "DNA_screen_types.h"
+#include "DNA_vector_types.h"
+#include "DNA_windowmanager_types.h"
+
+#include "ED_screen.h"
+
+#include "UI_interface.h"
+
+#include "RNA_access.h"
+
+#include "KER_context.h"
+#include "KER_screen.h"
+
+#include "LIB_function_ref.hh"
+#include "LIB_ghash.h"
+#include "LIB_listbase.h"
+#include "LIB_math_base.h"
+#include "LIB_rect.h"
+#include "LIB_string.h"
+#include "LIB_string_utf.h"
+#include "LIB_utildefines.h"
+
+#include "WM_api.h"
+#include "WM_handler.h"
+#include "WM_window.h"
+
+#include "interface_intern.h"
+
+#include "RFT_api.h"
+
+#include <ctype.h>
+#include <limits.h>
+#include <stdio.h>
+#include <stdlib.h>
+
+ROSE_STATIC int ui_region_handler(rContext *C, const wmEvent *evt, void *user_data);
+ROSE_STATIC int ui_handler_region_menu(rContext *C, const wmEvent *evt, void *user_data);
+
+/* -------------------------------------------------------------------- */
+/** \name Button State Data
+ * \{ */
+
+enum eButtonActivateType {
+	BUTTON_ACTIVATE_OVER,
+	BUTTON_ACTIVATE,
+	BUTTON_ACTIVATE_APPLY,
+	BUTTON_ACTIVATE_TEXT_EDITING,
+	BUTTON_ACTIVATE_OPEN,
+};
+
+/** #uiHandleButtonData->state */
+enum eHandleButtonState {
+	BUTTON_STATE_INIT,
+	BUTTON_STATE_HIGHLIGHT,
+	BUTTON_STATE_WAIT_FLASH,
+	BUTTON_STATE_WAIT_RELEASE,
+	BUTTON_STATE_WAIT_KEY_EVENT,
+	BUTTON_STATE_NUM_EDITING,
+	BUTTON_STATE_TEXT_EDITING,
+	BUTTON_STATE_TEXT_SELECTING,
+	BUTTON_STATE_MENU_OPEN,
+	BUTTON_STATE_WAIT_DRAG,
+	BUTTON_STATE_EXIT,
+};
+
+/**
+ * Data for editing the value of the button as text.
+ */
+struct TextEdit {
+	/** The currently displayed/edited string, use 'ui_textedit_string_set' to assign new strings. */
+	char *edit_string = nullptr;
+	/* Maximum string size the button accepts, and as such the maximum size for #edit_string
+	 * (including terminator). */
+	int max_string_size = 0;
+	/* Allow reallocating #edit_string and using #max_string_size to track alloc size (maxlen + 1) */
+	bool is_str_dynamic = false;
+	char *original_string = nullptr;
+
+	/* Button text selection:
+	 * extension direction, selextend, inside ui_do_but_TEX */
+	int sel_pos_init = 0;
+};
+
+struct uiHandleButtonData {
+	struct WindowManager *manager;
+	struct wmWindow *window;
+	struct ScrArea *area;
+	struct ARegion *region;
+
+	TextEdit text_edit;
+
+	float value;
+
+	eHandleButtonState state;
+	int selini;
+	int retval;
+
+	float dragstartx;
+	float dragstarty;
+	float draglastx;
+	float draglasty;
+
+	bool dragchange;
+	bool is_semi_modal;
+	bool used_mouse;
+	bool cancel;
+	bool escapecancel;
+	bool disable_force;
+	bool draglock;
+
+	struct uiUndoStack_Text *undo_stack;
+	struct uiPopupBlockHandle *menu;
+
+	/* post activate */
+	eButtonActivateType post_type;
+	uiBut *post_button;
+};
+
+ROSE_STATIC void ui_handle_button_activate(rContext *C, ARegion *region, uiBut *but, eButtonActivateType type);
+ROSE_STATIC void button_activate_init(rContext *C, ARegion *region, uiBut *but, eButtonActivateType type);
+ROSE_STATIC void button_activate_exit(rContext *C, uiBut *but, uiHandleButtonData *data, const bool mousemove, const bool onfree);
+ROSE_STATIC void button_activate_state(rContext *C, uiBut *but, eHandleButtonState state);
+
+void ui_but_execute_begin(rContext *C, ARegion *region, uiBut *but, void **active_back) {
+	ROSE_assert(region != NULL);
+	ROSE_assert(LIB_haslink(&region->uiblocks, but->block));
+	/* NOTE: ideally we would not have to change 'but->active' however
+	 * some functions we call don't use data (as they should be doing) */
+	uiHandleButtonData *data;
+	*active_back = but->active;
+	data = static_cast<uiHandleButtonData *>(MEM_mallocN(sizeof(uiHandleButtonData), __func__));
+	but->active = data;
+	ROSE_assert(region != NULL);
+	data->region = region;
+}
+
+void ui_but_execute_end(rContext *C, ARegion *region, uiBut *but, void *active_back) {
+	// ui_apply_but(C, but->block, but, but->active, true);
+
+	if ((but->flag & UI_DRAG_MULTI) == 0) {
+		// ui_apply_but_autokey(C, but);
+	}
+	/* use onfree event so undo is handled by caller and apply is already done above */
+	button_activate_exit(C, but, but->active, false, true);
+	but->active = (uiHandleButtonData *)active_back;
+}
+
+/** \} */
+
+/* -------------------------------------------------------------------- */
+/** \name Button Apply/Revert
+ * \{ */
+
+typedef struct uiAfterFunc {
+	struct uiAfterFunc *prev, *next;
+
+	uiButHandleFunc handle_func;
+	void *arg1;
+	void *arg2;
+
+	wmOperatorType *op_type;
+	PointerRNA *op_ptr;
+	eOpCallContext op_ctx;
+
+	PointerRNA rna_pointer;
+	PropertyRNA *rna_property;
+} uiAfterFunc;
+
+ROSE_STATIC ListBase UIAfterFuncs = {.first = NULL, .last = NULL};
+
+ROSE_INLINE uiAfterFunc *ui_afterfunc_new() {
+	uiAfterFunc *after = (uiAfterFunc *)MEM_callocN(sizeof(uiAfterFunc), "uiAfterFunc");
+	LIB_addtail(&UIAfterFuncs, after);
+	return after;
+}
+
+ROSE_INLINE void ui_handle_afterfunc_add_operator_ex(wmOperatorType *ot, PointerRNA **properties, eOpCallContext opcontext, const uiBut *but) {
+	uiAfterFunc *after = ui_afterfunc_new();
+
+	after->op_type = ot;
+	after->op_ctx = opcontext;
+	if (properties) {
+		after->op_ptr = *properties;
+		*properties = NULL;
+	}
+}
+
+ROSE_INLINE void ui_handle_afterfunc_add_operator(wmOperatorType *ot, eOpCallContext opcontext) {
+	ui_handle_afterfunc_add_operator_ex(ot, NULL, opcontext, NULL);
+}
+
+ROSE_INLINE void ui_apply_but_funcs_after(rContext *C) {
+	ListBase copy = UIAfterFuncs;
+
+	LIB_listbase_clear(&UIAfterFuncs);
+
+	LISTBASE_FOREACH_MUTABLE(uiAfterFunc *, after_func, &copy) {
+		uiAfterFunc after;
+		memcpy(&after, after_func, sizeof(uiAfterFunc));
+		LIB_remlink(&copy, after_func);
+		MEM_freeN(after_func);
+
+		PointerRNA op_ptr = PointerRNA_NULL;
+		if (after.op_ptr) {
+			memcpy(&op_ptr, after.op_ptr, sizeof(PointerRNA));
+			MEM_freeN(after.op_ptr);
+		}
+
+		if (after.op_type) {
+			WM_operator_name_call_ptr(C, after.op_type, after.op_ctx, after.op_ptr ? &op_ptr : NULL, NULL);
+		}
+
+		if (after.op_ptr) {
+			WM_operator_properties_free(&op_ptr);
+		}
+
+		if (after.rna_pointer.data) {
+			RNA_property_update(C, &after.rna_pointer, after.rna_property);
+		}
+
+		if (after.handle_func) {
+			after.handle_func(C, NULL, after.arg1, after.arg2);
+		}
+	}
+}
+
+/** \} */
+
+/* -------------------------------------------------------------------- */
+/** \name Button Drag
+ * \{ */
+
+ROSE_STATIC bool ui_but_drag_init(rContext *C, uiBut *but, uiHandleButtonData *data, const wmEvent *event) {
+	return false;
+}
+
+/** \} */
+
+/* -------------------------------------------------------------------- */
+/** \name Events for Various Button Types
+ * \{ */
+
+ROSE_STATIC int ui_do_but_BUT(rContext *C, uiBut *but, uiHandleButtonData *data, const wmEvent *event) {
+	if (data->state == BUTTON_STATE_HIGHLIGHT) {
+		if (event->type == LEFTMOUSE && event->value == KM_PRESS) {
+			button_activate_state(C, but, BUTTON_STATE_WAIT_RELEASE);
+			return WM_UI_HANDLER_BREAK;
+		}
+		if (event->type == LEFTMOUSE && event->value == KM_RELEASE && but->block->handle) {
+			/* regular buttons will be 'UI_SELECT', menu items 'UI_HOVER' */
+			if (!(but->flag & (UI_SELECT | UI_HOVER))) {
+				data->cancel = true;
+			}
+			button_activate_state(C, but, BUTTON_STATE_EXIT);
+			return WM_UI_HANDLER_BREAK;
+		}
+		if (ELEM(event->type, EVT_PADENTER, EVT_RETKEY) && event->value == KM_PRESS) {
+			button_activate_state(C, but, BUTTON_STATE_WAIT_FLASH);
+			return WM_UI_HANDLER_BREAK;
+		}
+	}
+	else if (data->state == BUTTON_STATE_WAIT_RELEASE) {
+		if (event->type == LEFTMOUSE && event->value == KM_RELEASE) {
+			if (!(but->flag & UI_SELECT)) {
+				data->cancel = true;
+			}
+			button_activate_state(C, but, BUTTON_STATE_EXIT);
+			return WM_UI_HANDLER_BREAK;
+		}
+	}
+
+	return WM_UI_HANDLER_CONTINUE;
+}
+
+ROSE_STATIC int ui_do_but_EXIT(rContext *C, uiBut *but, uiHandleButtonData *data, const wmEvent *event) {
+	if (data->state == BUTTON_STATE_HIGHLIGHT) {
+		/* First handle click on icon-drag type button. */
+		if ((event->type == LEFTMOUSE) && (event->value == KM_PRESS) && ui_but_drag_is_draggable(but)) {
+			if (ui_but_contains_px_icon(but, data->region, event)) {
+				/* tell the button to wait and keep checking further events to
+				 * see if it should start dragging */
+				button_activate_state(C, but, BUTTON_STATE_WAIT_DRAG);
+				data->dragstartx = event->mouse_xy[0];
+				data->dragstarty = event->mouse_xy[1];
+				return WM_UI_HANDLER_CONTINUE;
+			}
+		}
+
+		if (ELEM(event->type, LEFTMOUSE, EVT_PADENTER, EVT_RETKEY) && event->value == KM_PRESS) {
+			int ret = WM_UI_HANDLER_BREAK;
+			if (ui_but_drag_is_draggable(but) && ui_but_contains_px_icon(but, data->region, event)) {
+				ret = WM_UI_HANDLER_CONTINUE;
+			}
+			button_activate_state(C, but, BUTTON_STATE_EXIT);
+			return ret;
+		}
+	}
+	else if (data->state == BUTTON_STATE_WAIT_DRAG) {
+		/* this function also ends state */
+		if (ui_but_drag_init(C, but, data, event)) {
+			return WM_UI_HANDLER_BREAK;
+		}
+
+		/* If the mouse has been pressed and released, getting to
+		 * this point without triggering a drag, then clear the
+		 * drag state for this button and continue to pass on the event */
+		if (event->type == LEFTMOUSE && event->value == KM_RELEASE) {
+			button_activate_state(C, but, BUTTON_STATE_EXIT);
+			return WM_UI_HANDLER_CONTINUE;
+		}
+
+		/* while waiting for a drag to be triggered, always block
+		 * other events from getting handled */
+		return WM_UI_HANDLER_BREAK;
+	}
+
+	return WM_UI_HANDLER_CONTINUE;
+}
+
+ROSE_STATIC int ui_do_but_BLOCK(rContext *C, uiBut *but, uiHandleButtonData *data, const wmEvent *event) {
+	if (data->state == BUTTON_STATE_HIGHLIGHT) {
+		/* First handle click on icon-drag type button. */
+		if (event->type == LEFTMOUSE && ui_but_drag_is_draggable(but) && event->value == KM_PRESS) {
+			if (ui_but_contains_px_icon(but, data->region, event)) {
+				button_activate_state(C, but, BUTTON_STATE_WAIT_DRAG);
+				data->dragstartx = event->mouse_xy[0];
+				data->dragstarty = event->mouse_xy[1];
+				return WM_UI_HANDLER_BREAK;
+			}
+		}
+		/* regular open menu */
+		if (ELEM(event->type, LEFTMOUSE, EVT_PADENTER, EVT_RETKEY) && event->value == KM_PRESS) {
+			button_activate_state(C, but, BUTTON_STATE_MENU_OPEN);
+			return WM_UI_HANDLER_BREAK;
+		}
+	}
+	else if (data->state == BUTTON_STATE_WAIT_DRAG) {
+		/* this function also ends state */
+		if (ui_but_drag_init(C, but, data, event)) {
+			return WM_UI_HANDLER_BREAK;
+		}
+
+		/* outside icon quit, not needed if drag activated */
+		if (!ui_but_contains_px_icon(but, data->region, event)) {
+			button_activate_state(C, but, BUTTON_STATE_EXIT);
+			data->cancel = true;
+			return WM_UI_HANDLER_BREAK;
+		}
+
+		if (event->type == LEFTMOUSE && event->value == KM_RELEASE) {
+			button_activate_state(C, but, BUTTON_STATE_MENU_OPEN);
+			return WM_UI_HANDLER_BREAK;
+		}
+	}
+
+	return WM_UI_HANDLER_CONTINUE;
+}
+
+ROSE_STATIC int ui_do_button(rContext *C, uiBlock *block, uiBut *but, const wmEvent *event) {
+	uiHandleButtonData *data = but->active;
+	int retval = WM_UI_HANDLER_CONTINUE;
+
+	const bool is_disabled = but->flag & UI_DISABLED || data->disable_force;
+
+	/* If `but->pointype` is set, `but->poin` should be too. */
+	ROSE_assert(!bool(but->pointype) || but->poin);
+
+	if (data->state == BUTTON_STATE_HIGHLIGHT) {
+		if (is_disabled) {
+			return WM_UI_HANDLER_CONTINUE;
+		}
+	}
+
+	if (but->flag & UI_DISABLED) {
+		/**
+		 * It's important to continue here instead of breaking since breaking causes the event to be
+		 * considered "handled", preventing further click/drag events from being generated.
+		 */
+		return WM_UI_HANDLER_CONTINUE;
+	}
+
+	switch (but->type) {
+		case UI_BTYPE_BUT:
+			retval = ui_do_but_BUT(C, but, data, event);
+			break;
+		case UI_BTYPE_SCROLL:
+			// retval = ui_do_but_SCROLL(C, block, but, data, event);
+			break;
+		case UI_BTYPE_NUM:
+			// retval = ui_do_but_NUM(C, block, but, data, event);
+			break;
+		case UI_BTYPE_LABEL:
+			retval = ui_do_but_EXIT(C, but, data, event);
+			break;
+		case UI_BTYPE_TEXT:
+			// retval = ui_do_but_TEXT(C, block, but, data, event);
+			break;
+		case UI_BTYPE_MENU:
+		case UI_BTYPE_PULLDOWN:
+			retval = ui_do_but_BLOCK(C, but, data, event);
+			break;
+		case UI_BTYPE_BUT_MENU:
+			retval = ui_do_but_BUT(C, but, data, event);
+			break;
+
+		/* quiet warnings for unhandled types */
+		case UI_BTYPE_SEPR:
+		case UI_BTYPE_SEPR_LINE:
+			break;
+	}
+
+	return retval;
+}
+
+/** \} */
+
+/* -------------------------------------------------------------------- */
+/** \name Menu/Popup Begin/End (various popup types)
+ * \{ */
+
+uiBut *ui_context_find_active_but_ex(const ARegion *region) {
+	uiBut *but_found = NULL;
+
+	while (region) {
+		/* Follow this exact priority (from highest to lowest priority):
+		 * 1) Active-override button (#BUT_ACTIVE_OVERRIDE).
+		 * 2) The real active button.
+		 * 3) The previously active button (#BUT_LAST_ACTIVE).
+		 */
+		uiBut *active_but_override = NULL;
+		uiBut *active_but_real = NULL;
+		uiBut *active_but_last = NULL;
+
+		/* find active button */
+		LISTBASE_FOREACH(uiBlock *, block, &region->uiblocks) {
+			LISTBASE_FOREACH(uiBut *, but, &block->buttons) {
+				if (but->flag & UI_ACTIVE_OVERRIDE) {
+					active_but_override = but;
+				}
+				if (but->active) {
+					active_but_real = but;
+				}
+				if (but->flag & UI_LAST_ACTIVE) {
+					active_but_last = but;
+				}
+			}
+		}
+
+		uiBut *activebut = active_but_override;
+		if (!activebut) {
+			activebut = active_but_real;
+		}
+		if (!activebut) {
+			activebut = active_but_last;
+		}
+
+		if (activebut) {
+			uiHandleButtonData *data = activebut->active;
+
+			but_found = activebut;
+
+			/* Recurse into opened menu, like color-picker case. */
+			if (data && data->menu && (region != data->menu->region)) {
+				region = data->menu->region;
+			}
+			else {
+				return but_found;
+			}
+		}
+		else {
+			/* no active button */
+			return but_found;
+		}
+	}
+
+	return but_found;
+}
+
+ROSE_STATIC void block_open_begin(rContext *C, uiBut *but, uiHandleButtonData *data) {
+	uiBlockCreateFunc func = NULL;
+	uiBlockHandleCreateFunc handlefunc = NULL;
+	uiMenuCreateFunc menufunc = NULL;
+	uiMenuCreateFunc popoverfunc = NULL;
+
+	PanelType *popover_panel_type = NULL;
+	void *arg = NULL;
+
+	switch (but->type) {
+		case UI_BTYPE_PULLDOWN: {
+			if (but->menu_create_func) {
+				menufunc = but->menu_create_func;
+				arg = but->poin ? but->poin : but->argN;
+			}
+			else {
+				func = but->block_create_func;
+				arg = but->poin ? but->poin : but->argN;
+			}
+		} break;
+		case UI_BTYPE_MENU: {
+			ROSE_assert(but->menu_create_func);
+			if (ui_but_menu_draw_as_popover(but)) {
+				const char *idname = (const char *)but->argN;
+				popover_panel_type = WM_panel_type_find(idname, false);
+			}
+
+			if (popover_panel_type) {
+				popoverfunc = but->menu_create_func;
+			}
+			else {
+				menufunc = but->menu_create_func;
+				arg = but->poin ? but->poin : but->argN;
+			}
+		} break;
+	}
+
+	if (func || handlefunc) {
+		data->menu = ui_popup_block_create(C, data->region, but, func, handlefunc, arg, NULL, false);
+		if (but->block->handle) {
+			data->menu->popup = but->block->handle->popup;
+		}
+	}
+	else if (menufunc) {
+		data->menu = ui_popup_menu_create(C, data->region, but, menufunc, arg);
+		if (but->block->handle) {
+			data->menu->popup = but->block->handle->popup;
+		}
+	}
+	else if (popoverfunc) {
+		// data->menu = popover_panel_create(C, data->region, but, popoverfunc, popover_panel_type);
+		// if (but->block->handle) {
+		// 	data->menu->popup = but->block->handle->popup;
+		// }
+		ROSE_assert_unreachable();
+	}
+
+	WM_event_add_mouse_move(data->window);
+}
+
+ROSE_STATIC void block_open_end(rContext *C, uiBut *but, uiHandleButtonData *data) {
+	if (but) {
+		but->editval = nullptr;
+		but->editvec = nullptr;
+	}
+
+	if (data->menu) {
+		ui_popup_block_free(C, data->menu);
+		data->menu = nullptr;
+	}
+}
+
+/** \} */
+
+/* -------------------------------------------------------------------- */
+/** \name Button State Handling
+ * \{ */
+
+ROSE_STATIC bool ui_but_modal_state(eHandleButtonState state) {
+	return ELEM(state, BUTTON_STATE_WAIT_RELEASE, BUTTON_STATE_WAIT_KEY_EVENT, BUTTON_STATE_NUM_EDITING, BUTTON_STATE_TEXT_EDITING, BUTTON_STATE_TEXT_SELECTING, BUTTON_STATE_MENU_OPEN);
+}
+
+ROSE_STATIC void button_activate_state(rContext *C, uiBut *but, eHandleButtonState state) {
+	uiHandleButtonData *data = but->active;
+	if (data->state == state) {
+		return;
+	}
+
+	if (state == BUTTON_STATE_HIGHLIGHT) {
+		// Handle auto open for menu buttons here!
+	}
+	else {
+		but->flag |= UI_SELECT;
+	}
+
+	/* text editing */
+	if (state == BUTTON_STATE_TEXT_EDITING && data->state != BUTTON_STATE_TEXT_SELECTING) {
+		// ui_textedit_begin(C, but, data);
+	}
+	else if (data->state == BUTTON_STATE_TEXT_EDITING && state != BUTTON_STATE_TEXT_SELECTING) {
+		// ui_textedit_end(C, but, data);
+	}
+	else if (data->state == BUTTON_STATE_TEXT_SELECTING && state != BUTTON_STATE_TEXT_EDITING) {
+		// ui_textedit_end(C, but, data);
+	}
+
+	/* number editing */
+	if (state == BUTTON_STATE_NUM_EDITING) {
+		// ui_numedit_begin(but, data);
+	}
+	else if (data->state == BUTTON_STATE_NUM_EDITING) {
+		// ui_numedit_end(but, data);
+	}
+
+	/* menu open */
+	if (state == BUTTON_STATE_MENU_OPEN) {
+		block_open_begin(C, but, data);
+	}
+	else if (data->state == BUTTON_STATE_MENU_OPEN) {
+		block_open_end(C, but, data);
+	}
+
+	/**
+	 * Add a blocking ui handler at the window handler for blocking, modal states
+	 * but not for popups, because we already have a window level handler.
+	 */
+	if (!(but->block->handle && but->block->handle->popup)) {
+		if (ui_but_modal_state(state)) {
+			if (!ui_but_modal_state(data->state)) {
+				WM_event_add_ui_handler(C, &data->window->modalhandlers, ui_handler_region_menu, NULL, data, 0);
+			}
+		}
+		else {
+			if (ui_but_modal_state(data->state)) {
+				/* true = postpone free */
+				WM_event_remove_ui_handler(&data->window->modalhandlers, ui_handler_region_menu, NULL, data, true);
+			}
+		}
+	}
+
+	/* Wait for mouse-move to enable drag. */
+	if (state == BUTTON_STATE_WAIT_DRAG) {
+		but->flag &= ~UI_SELECT;
+	}
+
+	if (state == BUTTON_STATE_TEXT_EDITING) {
+		// block_interaction_begin_ensure(C, but->block, data, true);
+	}
+	else if (state == BUTTON_STATE_EXIT) {
+		if (data->state == BUTTON_STATE_NUM_EDITING) {
+			/* This happens on pasting values for example. */
+			// block_interaction_begin_ensure(C, but->block, data, true);
+		}
+	}
+
+	data->state = state;
+
+	if (state != BUTTON_STATE_EXIT) {
+		if (state != BUTTON_STATE_HIGHLIGHT || (but->block->flag & UI_BLOCK_LOOP)) {
+			ui_but_update(but, false);
+		}
+	}
+
+	/* redraw */
+	ED_region_tag_redraw_no_rebuild(data->region);
+}
+
+/** \} */
+
+/* -------------------------------------------------------------------- */
+/** \name Button State Interface
+ * \{ */
+
+int ui_but_menu_direction(const uiBut *but) {
+	struct uiHandleButtonData *data = but->active;
+
+	if (data && data->menu) {
+		return data->menu->direction;
+	}
+
+	return 0;
+}
+
+/** \} */
+
+/* -------------------------------------------------------------------- */
+/** \name Button Activation Handling
+ * \{ */
+
+ROSE_STATIC void ui_handle_button_activate(rContext *C, ARegion *region, uiBut *but, eButtonActivateType type) {
+	uiBut *oldbut = ui_region_find_active_but(region);
+	if (oldbut) {
+		uiHandleButtonData *data = oldbut->active;
+		data->cancel = true;
+		button_activate_exit(C, oldbut, data, false, false);
+	}
+
+	button_activate_init(C, region, but, type);
+}
+
+ROSE_STATIC void button_activate_init(rContext *C, ARegion *region, uiBut *but, eButtonActivateType type) {
+	/* Don't activate semi-modal buttons the normal way, they have special activation handling. */
+	if (but->semi_modal_state) {
+		return;
+	}
+	/* Only ever one active button! */
+	ROSE_assert(ui_region_find_active_but(region) == nullptr);
+
+	/* setup struct */
+	uiHandleButtonData *data = static_cast<uiHandleButtonData *>(MEM_callocN(sizeof(uiHandleButtonData), __func__));
+	data->manager = CTX_wm_manager(C);
+	data->window = CTX_wm_window(C);
+	data->area = CTX_wm_area(C);
+	ROSE_assert(region != nullptr);
+	data->region = region;
+
+#ifdef USE_CONT_MOUSE_CORRECT
+	copy_v2_fl(data->ungrab_mval, FLT_MAX);
+#endif
+
+	data->state = BUTTON_STATE_INIT;
+
+	/* Activate button. Sets the hover flag to enable button highlights, usually the button is
+	 * initially activated because it's hovered. */
+	but->flag |= UI_HOVER;
+	but->active = data;
+
+	if (type == BUTTON_ACTIVATE_OVER) {
+		data->used_mouse = true;
+	}
+	button_activate_state(C, but, BUTTON_STATE_HIGHLIGHT);
+
+	if (type == BUTTON_ACTIVATE_OPEN) {
+		button_activate_state(C, but, BUTTON_STATE_MENU_OPEN);
+
+		/* activate first button in submenu */
+		if (data->menu && data->menu->region) {
+			ARegion *subar = data->menu->region;
+			uiBlock *subblock = static_cast<uiBlock *>(subar->uiblocks.first);
+			uiBut *subbut;
+
+			if (subblock) {
+				subbut = static_cast<uiBut *>(subblock->buttons.first);
+
+				if (subbut) {
+					ui_handle_button_activate(C, subar, subbut, BUTTON_ACTIVATE);
+				}
+			}
+		}
+	}
+	else if (type == BUTTON_ACTIVATE_TEXT_EDITING) {
+		button_activate_state(C, but, BUTTON_STATE_TEXT_EDITING);
+	}
+	else if (type == BUTTON_ACTIVATE_APPLY) {
+		button_activate_state(C, but, BUTTON_STATE_WAIT_FLASH);
+	}
+}
+
+ROSE_STATIC void button_activate_exit(rContext *C, uiBut *but, uiHandleButtonData *data, const bool mousemove, const bool onfree) {
+	wmWindow *win = data->window;
+	uiBlock *block = but->block;
+
+	/* ensure we are in the exit state */
+	if (data->state != BUTTON_STATE_EXIT) {
+		button_activate_state(C, but, BUTTON_STATE_EXIT);
+	}
+
+	/* apply the button action or value */
+	if (!onfree) {
+		// ui_apply_but(C, block, but, data, false);
+	}
+
+	/* if this button is in a menu, this will set the button return
+	 * value to the button value and the menu return value to ok, the
+	 * menu return value will be picked up and the menu will close */
+	if (block->handle && !(block->flag & UI_BLOCK_KEEP_OPEN)) {
+		if (!data->cancel || data->escapecancel) {
+			uiPopupBlockHandle *menu;
+
+			menu = block->handle;
+			menu->butretval = data->retval;
+			menu->menuretval = (data->cancel) ? RETURN_CANCEL : RETURN_OK;
+		}
+	}
+
+	if (!onfree && !data->cancel) {
+		/* autokey & undo push */
+		// ui_apply_but_undo(but);
+		// ui_apply_but_autokey(C, but);
+
+		/* popup menu memory */
+		if (block->flag & UI_BLOCK_POPUP_MEMORY) {
+			ui_popup_menu_memory_set(block, but);
+		}
+	}
+
+	/* Disable tool-tips until mouse-move + last active flag. */
+	LISTBASE_FOREACH(uiBlock *, block_iter, &data->region->uiblocks) {
+		LISTBASE_FOREACH(uiBut *, but_iter, &block_iter->buttons) {
+			but_iter->flag &= ~UI_LAST_ACTIVE;
+		}
+	}
+
+	/* clean up */
+	if (data->text_edit.edit_string) {
+	 	MEM_freeN(data->text_edit.edit_string);
+	}
+	if (data->text_edit.original_string) {
+	 	MEM_freeN(data->text_edit.original_string);
+	}
+
+	/* redraw and refresh (for popups) */
+	ED_region_tag_redraw_no_rebuild(data->region);
+
+	if ((but->flag & UI_DRAG_MULTI) == 0) {
+		
+	}
+
+	ROSE_assert(!but->semi_modal_state || but->semi_modal_state == but->active);
+	but->semi_modal_state = nullptr;
+	/* clean up button */
+	MEM_SAFE_FREE(but->active);
+
+	but->flag &= ~(UI_HOVER | UI_SELECT);
+	but->flag |= UI_LAST_ACTIVE;
+	if (!onfree) {
+		ui_but_update(but, false);
+	}
+
+	/* Adds empty mouse-move in queue for re-initialize handler, in case mouse is
+	 * still over a button. We cannot just check for this ourselves because
+	 * at this point the mouse may be over a button in another region. */
+	if (mousemove) {
+		WM_event_add_mouse_move(CTX_wm_window(C));
+	}
+}
+
+void ui_but_active_free(rContext *C, uiBut *but) {
+	if (but->active) {
+		uiHandleButtonData *data = but->active;
+		data->cancel = true;
+		button_activate_exit(C, but, data, false, true);
+	}
+}
+
+ROSE_STATIC uiBut *ui_but_find_open_event(ARegion *region, const wmEvent *event) {
+	LISTBASE_FOREACH(uiBlock *, block, &region->uiblocks) {
+		LISTBASE_FOREACH(uiBut *, but, &block->buttons) {
+			if (but == event->customdata) {
+				return but;
+			}
+		}
+	}
+	return NULL;
+}
+
+ROSE_STATIC int ui_handle_button_over(rContext *C, const wmEvent *event, ARegion *region) {
+	if (event->type == MOUSEMOVE) {
+		uiBut *but = ui_but_find_mouse_over_ex(region, event->mouse_xy);
+		if (but) {
+			button_activate_init(C, region, but, BUTTON_ACTIVATE_OVER);
+		}
+	}
+	else if (event->type == EVT_BUT_OPEN) {
+		uiBut *but = ui_but_find_open_event(region, event);
+		if (but) {
+			button_activate_init(C, region, but, BUTTON_ACTIVATE_OVER);
+			ui_do_button(C, but->block, but, event);
+		}
+	}
+
+	return WM_UI_HANDLER_CONTINUE;
+}
+
+void button_activate_event(rContext *C, ARegion *region, uiBut *but) {
+	wmWindow *window = CTX_wm_window(C);
+
+	button_activate_init(C, region, but, BUTTON_ACTIVATE_OVER);
+
+	wmEvent event;
+	memcpy(&event, window->event_state, sizeof(wmEvent));
+	event.type = EVT_BUT_OPEN;
+	event.value = KM_PRESS;
+	event.flag = 0;
+	event.customdata = but;
+
+	ui_do_button(C, but->block, but, &event);
+}
+
+/**
+ * Calls \a fn with \a but activated for semi-modal handling.
+ *
+ * Button handling code requires the button to be active, but at the same time only one active
+ * button per region is supported. So if there's a different active button already, it needs to be
+ * deactivated temporarily (by unsetting its #Button.active member and restoring it when done).
+ *
+ * During the \fn call, the passed \a but will appear to be the active button of the region, i.e.
+ * #region_find_active_but() will return \a but.
+ */
+ROSE_STATIC void with_but_active_as_semi_modal(rContext *C, ARegion *region, uiBut *but, rose::FunctionRef<void()> fn) {
+	ROSE_assert(but->active == nullptr);
+
+	uiBut *prev_active_but = ui_region_find_active_but(region);
+	uiHandleButtonData *prev_active_data = prev_active_but ? prev_active_but->active : nullptr;
+	if (prev_active_but) {
+		prev_active_but->active = NULL;
+	}
+
+	/* Enforce the button to actually be active, using #Button.semi_modal_state to store its handling
+	 * state. */
+	if (!but->semi_modal_state) {
+		button_activate_event(C, region, but);
+		but->semi_modal_state = but->active;
+		but->semi_modal_state->is_semi_modal = true;
+	}
+
+	/* Activate the button using the previously created/stored semi-modal state. */
+	but->active = but->semi_modal_state;
+	fn();
+	but->active = NULL;
+
+	if (prev_active_but) {
+		prev_active_but->active = prev_active_data;
+	}
+}
+
+/**
+ * Calls \a fn for all buttons that are either already semi-modal active or should be made to be
+ * because the #BUT2_FORCE_SEMI_MODAL_ACTIVE flag is set. During the \a fn call, the button will
+ * appear to be the active button, i.e. #region_find_active_but() will return this button.
+ */
+ROSE_STATIC void foreach_semi_modal_but_as_active(rContext *C, ARegion *region, rose::FunctionRef<void(uiBut *semi_modal_but)> fn) {
+	/* Might want to have some way to define which order these should be handled in - if there's
+	 * every actually a use-case for multiple semi-active buttons at the same time. */
+
+	LISTBASE_FOREACH(uiBlock *, block, &region->uiblocks) {
+		LISTBASE_FOREACH(uiBut *, but, &block->buttons) {
+			if ((but->flag_ex & UI_FLAG_FORCE_SEMI_MODAL_ACTIVE) || but->semi_modal_state) {
+				with_but_active_as_semi_modal(C, region, but, [&]() { fn(but); });
+			}
+		}
+	}
+}
+
+/** \} */
+
+/* -------------------------------------------------------------------- */
+/** \name UI Event Handlers
+ * \{ */
+
+ROSE_STATIC int ui_handle_region_semi_modal_buttons(rContext *C, const wmEvent *event, ARegion *region);
+ROSE_STATIC int ui_handle_menus_recursive(rContext *C, const wmEvent *event, uiPopupBlockHandle *menu, int level, const bool is_parent_inside, const bool is_parent_menu, const bool is_floating);
+ROSE_STATIC int ui_handle_menu_event(rContext *C, const wmEvent *event, uiPopupBlockHandle *menu, int level, const bool is_parent_inside, const bool is_parent_menu, const bool is_floating);
+
+ROSE_STATIC int ui_handle_button_event(rContext *C, const wmEvent *evt, uiBut *but) {
+	int retval = WM_UI_HANDLER_CONTINUE;
+
+	uiHandleButtonData *data = but->active;
+	const eHandleButtonState state = data->state;
+
+	uiBlock *block = but->block;
+	ARegion *region = data->region;
+
+	switch (data->state) {
+		case BUTTON_STATE_HIGHLIGHT: {
+			switch (evt->type) {
+				case WINDEACTIVATE:
+				case EVT_BUT_CANCEL: {
+					data->cancel = true;
+					button_activate_state(C, but, BUTTON_STATE_EXIT);
+				} break;
+				case MOUSEMOVE: {
+					uiBut *but_other = ui_but_find_mouse_over_ex(region, evt->mouse_xy);
+					bool exit = false;
+
+					if (!ui_block_is_menu(block) && !ui_but_contains_px(but, region, evt->mouse_xy)) {
+						exit = true;
+					}
+					else if (but_other && ui_but_is_editable(but_other) && (but_other != but)) {
+						exit = true;
+					}
+
+					if (exit) {
+						data->cancel = true;
+						button_activate_state(C, but, BUTTON_STATE_EXIT);
+					}
+
+					/* Update extra icons states. */
+					// ui_do_but_extra_operator_icons_mousemove(but, data, evt);
+
+					break;
+				}
+				default:
+					break;
+			}
+
+			/* handle button type specific events */
+			retval = ui_do_button(C, block, but, evt);
+		} break;
+		case BUTTON_STATE_MENU_OPEN: {
+			/* check for exit because of mouse-over another button */
+			switch (evt->type) {
+				case MOUSEMOVE: {
+					if (data->menu && data->menu->region) {
+						if (ui_region_contains_point_px(data->menu->region, evt->mouse_xy)) {
+							break;
+						}
+					}
+
+					uiBut *over = ui_but_find_mouse_over_ex(region, evt->mouse_xy);
+
+					if (over && over->active != data) {
+						button_activate_state(C, but, BUTTON_STATE_EXIT);
+					}
+					break;
+				}
+				case RIGHTMOUSE: {
+					if (evt->value == KM_PRESS) {
+						uiBut *over = ui_but_find_mouse_over_ex(region, evt->mouse_xy);
+						if (over && over->active == data) {
+							button_activate_state(C, over, BUTTON_STATE_HIGHLIGHT);
+						}
+					}
+					break;
+				}
+				default: {
+					break;
+				}
+			}
+
+			ui_do_button(C, block, but, evt);
+			retval = WM_UI_HANDLER_CONTINUE;
+		} break;
+		default: {
+			retval = ui_do_button(C, block, but, evt);
+		} break;
+	}
+
+	/* may have been re-allocated above (eyedropper for eg) */
+	data = but->active;
+	if (data && data->state == BUTTON_STATE_EXIT) {
+		uiBut *post_but = data->post_button;
+		const eButtonActivateType post_type = data->post_type;
+
+		/* Reset the button value when empty text is typed. */
+		if ((data->cancel == false) && (data->text_edit.edit_string != nullptr) && (data->text_edit.edit_string[0] == '\0') && (but->rna_property && ELEM(RNA_property_type(but->rna_property), PROP_FLOAT, PROP_INT))) {
+			MEM_SAFE_FREE(data->text_edit.edit_string);
+			// ui_but_value_default(but, &data->value);
+		}
+
+		button_activate_exit(C, but, data, (post_but == nullptr), false);
+
+		/* for jumping to the next button with tab while text editing */
+		if (post_but) {
+			/* The post_but still has previous ranges (without the changes in active button considered),
+			 * needs refreshing the ranges. */
+			// ui_but_range_set_soft(post_but);
+			// ui_but_range_set_hard(post_but);
+
+			button_activate_init(C, region, post_but, post_type);
+		}
+		else if (!((evt->type == EVT_BUT_CANCEL) && (evt->value == 1))) {
+			/* XXX issue is because WM_event_add_mousemove(wm) is a bad hack and not reliable,
+			 * if that gets coded better this bypass can go away too.
+			 *
+			 * This is needed to make sure if a button was active,
+			 * it stays active while the mouse is over it.
+			 * This avoids adding mouse-moves, see: #33466. */
+			if (ELEM(state, BUTTON_STATE_INIT, BUTTON_STATE_HIGHLIGHT, BUTTON_STATE_WAIT_DRAG)) {
+				if (ui_but_find_mouse_over_ex(region, evt->mouse_xy) == but) {
+					button_activate_init(C, region, but, BUTTON_ACTIVATE_OVER);
+				}
+			}
+		}
+	}
+
+	return retval;
+}
+
+/* Return true if we should open another menu while one is already open. */
+ROSE_STATIC bool ui_can_activate_other_menu(uiBut *but, uiBut *but_other, const wmEvent *event) {
+	if (but == but_other || but_other->flag & UI_DISABLED) {
+		return false;
+	}
+
+	if (!ELEM(but_other->type, UI_BTYPE_PULLDOWN, UI_BTYPE_MENU)) {
+		return false;
+	}
+
+	if (!ELEM(but->type, UI_BTYPE_PULLDOWN, UI_BTYPE_MENU)) {
+		return false;
+	}
+
+	uiHandleButtonData *data = but->active;
+	if (!(data->menu->direction & (UI_DIR_DOWN | UI_DIR_UP))) {
+		return true;
+	}
+
+	if (data->menu && data->menu->region && (LIB_rcti_size_x(&data->menu->region->winrct) > 600.0f)) {
+		/* If the open menu is super wide then don't switch to any neighbors. */
+		return false;
+	}
+
+	float safety = 4.0f;
+	if (but_other->str[0]) {
+		safety += 4.0f;
+	}
+
+	float left, right;
+	if (but_other->rect.xmin < but->rect.xmin) {
+		/* Right to Left. */
+		if (but->rect.xmin - but_other->rect.xmax > 24.0f) {
+			/* If they are far enough part just switch. */
+			return true;
+		}
+		right = but->rect.xmax;
+		left = but_other->rect.xmax;
+		if (ELEM(but_other->type, UI_BTYPE_MENU)) {
+			/* Skip the drop-down arrow on the right of it. */
+			safety += 8.0f;
+		}
+		left -= safety;
+	}
+	else {
+		/* Left to Right. */
+		if (but_other->rect.xmin - but->rect.xmax > 24.0f) {
+			/* If they are far enough part just switch. */
+			return true;
+		}
+		left = but->rect.xmin;
+		right = but_other->rect.xmin;
+		if (but_other->icon && but_other->str[0]) {
+			/* Skip the icon on the left of it. */
+			safety += 16.0f;
+		}
+		right += safety;
+	}
+
+	return (event->mouse_local[0] < int(left) || event->mouse_local[0] > int(right));
+}
+
+static void ui_handle_button_return_submenu(rContext *C, const wmEvent *evt, uiBut *but) {
+	uiHandleButtonData *data = but->active;
+	uiPopupBlockHandle *menu = data->menu;
+
+	/* copy over return values from the closing menu */
+	if ((menu->menuretval & RETURN_OK) || (menu->menuretval & RETURN_UPDATE)) {
+		if (but->type == UI_BTYPE_MENU) {
+			data->value = menu->retval;
+		}
+	}
+
+	if (menu->menuretval & RETURN_UPDATE) {
+		ui_but_update(but, false);
+
+		menu->menuretval = 0;
+	}
+
+	/* now change button state or exit, which will close the submenu */
+	if ((menu->menuretval & RETURN_OK) || (menu->menuretval & RETURN_CANCEL)) {
+		if (menu->menuretval != RETURN_OK) {
+			data->cancel = true;
+		}
+
+		button_activate_exit(C, but, data, true, false);
+	}
+	else if (menu->menuretval & RETURN_OUT) {
+		if (evt->type == MOUSEMOVE && ui_but_contains_px(but, data->region, evt->mouse_xy)) {
+			button_activate_state(C, but, BUTTON_STATE_HIGHLIGHT);
+		}
+		else {
+			if (ISKEYBOARD(evt->type)) {
+				/* keyboard menu hierarchy navigation, going back to previous level */
+				but->active->used_mouse = false;
+				button_activate_state(C, but, BUTTON_STATE_HIGHLIGHT);
+			}
+			else {
+				data->cancel = true;
+				button_activate_exit(C, but, data, true, false);
+			}
+		}
+	}
+}
+
+ROSE_STATIC int ui_handler_region_menu(rContext *C, const wmEvent *evt, void *user_data) {
+	ARegion *region_popup = CTX_wm_region_popup(C);
+	ARegion *region = region_popup ? region_popup : CTX_wm_region(C);
+
+	int retval = WM_UI_HANDLER_CONTINUE;
+
+	uiBut *but = ui_region_find_active_but(region);
+
+	if (but) {
+		Screen *screen = CTX_wm_screen(C);
+		uiBut *but_other = ui_but_find_mouse_over_ex(region, evt->mouse_xy);
+
+		uiHandleButtonData *data = but->active;
+
+		bool activate_other = but_other && ui_can_activate_other_menu(but, but_other, evt);
+		bool special_x = activate_other && ((data->menu->direction & (UI_DIR_LEFT | UI_DIR_RIGHT)) && LIB_rctf_isect_rect_x(&but->rect, &but_other->rect, NULL));
+		bool special_y = activate_other && ((data->menu->direction & (UI_DIR_DOWN | UI_DIR_UP)) && LIB_rctf_isect_rect_y(&but->rect, &but_other->rect, NULL));
+		if ((data->state == BUTTON_STATE_MENU_OPEN) && !ui_region_find_active_but(data->menu->region) && activate_other && (special_x || special_y)) {
+			ui_handle_button_activate(C, region, but_other, BUTTON_ACTIVATE_OVER);
+			button_activate_state(C, but_other, BUTTON_STATE_MENU_OPEN);
+			retval = WM_UI_HANDLER_BREAK;
+		}
+		else if (data->state == BUTTON_STATE_MENU_OPEN) {
+			if (data->menu) {
+				retval = ui_handle_menus_recursive(C, evt, data->menu, 0, false, false, false);
+
+				/* handle events for the activated button */
+				if ((data->menu && (retval == WM_UI_HANDLER_CONTINUE))) {
+					if (data->menu && data->menu->menuretval) {
+						ui_handle_button_return_submenu(C, evt, but);
+						retval = WM_UI_HANDLER_BREAK;
+					}
+					else {
+						retval = ui_handle_button_event(C, evt, but);
+					}
+				}
+			}
+		}
+		else {
+			/* handle events for the activated button */
+			retval = ui_handle_button_event(C, evt, but);
+		}
+	}
+
+	if (but && but->active && but->active->menu) {
+		/* Set correct context popup-region. The handling button above breaks if we set the region
+		 * first, so only set it for executing the #uiAfterFunc. */
+		CTX_wm_region_popup_set(C, but->active->menu->region);
+	}
+
+	/* delayed apply callbacks */
+	ui_apply_but_funcs_after(C);
+
+	/* Reset to previous context region. */
+	CTX_wm_region_popup_set(C, region_popup);
+
+	/* Don't handle double-click events, these will be converted into regular clicks which we handle. */
+	if (retval == WM_UI_HANDLER_CONTINUE) {
+		if (evt->value == KM_DBL_CLICK) {
+			return WM_UI_HANDLER_CONTINUE;
+		}
+	}
+
+	/* we block all events, this is modal interaction */
+	return WM_UI_HANDLER_BREAK;
+}
+
+ROSE_STATIC int ui_handle_menus_recursive(rContext *C, const wmEvent *event, uiPopupBlockHandle *menu, int level, const bool is_parent_inside, const bool is_parent_menu, const bool is_floating) {
+	int retval = WM_UI_HANDLER_CONTINUE;
+
+	/* check if we have a submenu, and handle events for it first */
+	uiBut *but = ui_region_find_active_but(menu->region);
+	uiHandleButtonData *data = (but) ? but->active : nullptr;
+	uiPopupBlockHandle *submenu = (data) ? data->menu : nullptr;
+
+	if (submenu) {
+		uiBlock *block = (uiBlock *)menu->region->uiblocks.first;
+		const bool is_menu = ui_block_is_menu(block);
+		bool inside = false;
+
+		if (is_parent_inside == false) {
+			float mx = event->mouse_xy[0];
+			float my = event->mouse_xy[1];
+			ui_window_to_block_fl(menu->region, block, &mx, &my);
+			inside = LIB_rctf_isect_pt(&block->rect, mx, my);
+		}
+
+		retval = ui_handle_menus_recursive(C, event, submenu, level + 1, is_parent_inside || inside, is_menu, false);
+	}
+	else if (!but && event->value == KM_PRESS && event->type == LEFTMOUSE) {
+		LISTBASE_FOREACH(uiBlock *, block, &menu->region->uiblocks) {
+			if (block->panel) {
+				float mx = event->mouse_xy[0];
+				float my = event->mouse_xy[1];
+				ui_window_to_block_fl(menu->region, block, &mx, &my);
+				if (!IN_RANGE(mx, block->rect.xmin, block->rect.xmax)) {
+					break;
+				}
+				ROSE_assert_unreachable();
+			}
+		}
+	}
+
+	/* now handle events for our own menu */
+
+	if (retval == WM_UI_HANDLER_CONTINUE) {
+		retval = ui_handle_region_semi_modal_buttons(C, event, menu->region);
+	}
+
+	if (retval == WM_UI_HANDLER_CONTINUE) {
+		if (submenu && submenu->menuretval) {
+			const bool do_ret_out_parent = (submenu->menuretval & RETURN_OUT_PARENT) != 0;
+			// retval = ui_handle_menu_return_submenu(C, event, menu);
+			submenu = nullptr; /* hint not to use this, it may be freed by call above */
+			(void)submenu;
+			/* we may want to quit the submenu and handle the even in this menu,
+			 * if its important to use it, check 'data->menu' first */
+			if (((retval == WM_UI_HANDLER_BREAK) && do_ret_out_parent) == false) {
+				/* skip applying the event */
+				return retval;
+			}
+		}
+
+		uiBlock *block = (uiBlock *)menu->region->uiblocks.first;
+
+		if (event->type == LEFTMOUSE || event->value != KM_DBL_CLICK) {
+			retval = ui_handle_menu_event(C, event, menu, level, is_parent_inside, is_parent_menu, is_floating);
+		}
+	}
+
+	return retval;
+}
+
+/**
+ * Special function to handle nested menus.
+ * let the parent menu get the event.
+ *
+ * This allows a menu to be open,
+ * but send key events to the parent if there's no active buttons.
+ *
+ * Without this keyboard navigation from menus won't work.
+ */
+ROSE_STATIC bool ui_menu_pass_event_to_parent_if_nonactive(uiPopupBlockHandle *menu, const uiBut *but, const int level, const bool is_parent_menu, const int retval) {
+	/* NOTE(@ideasman42): For `menu->popup` (not a nested tree of menus), don't pass events parents.
+	 * This is needed because enum popups (for example) aren't created with an active button.
+	 * Otherwise opening a popup & pressing the accelerator key would fail, see: #107838. */
+	if ((level != 0) && (but == nullptr) && (is_parent_menu || menu->popup == false)) {
+		menu->menuretval = RETURN_OUT | RETURN_OUT_PARENT;
+		(void)retval; /* so release builds with strict flags are happy as well */
+		ROSE_assert(retval == WM_UI_HANDLER_CONTINUE);
+		return true;
+	}
+	return false;
+}
+
+ROSE_STATIC int ui_handle_menu_event(rContext *C, const wmEvent *event, uiPopupBlockHandle *menu, int level, const bool is_parent_inside, const bool is_parent_menu, const bool is_floating) {
+	uiBut *but;
+	ARegion *region = menu->region;
+	uiBlock *block = (uiBlock *)region->uiblocks.first;
+
+	int retval = WM_UI_HANDLER_CONTINUE;
+
+	float mx = event->mouse_xy[0];
+	float my = event->mouse_xy[1];
+	ui_window_to_block_fl(region, block, &mx, &my);
+
+	/* check if mouse is inside block */
+	const bool inside = LIB_rctf_isect_pt(&block->rect, mx, my);
+	/* check for title dragging */
+	const bool inside_title = inside && ((my + (UI_UNIT_Y * 1.4f)) > block->rect.ymax);
+
+	/* if there's an active modal button, don't check events or outside, except for search menu */
+	but = ui_region_find_active_but(region);
+
+	if (retval == WM_UI_HANDLER_CONTINUE) {
+		// retval = handle_menu_mmb_event(C, event, menu, level, is_parent_menu);
+	}
+	if (retval != WM_UI_HANDLER_CONTINUE) {
+	}
+	else if (but && ui_but_modal_state(but->active->state)) {
+		if (block->flag & (UI_BLOCK_MOVEMOUSE_QUIT | UI_BLOCK_POPOVER)) {
+			/**
+			 * if a button is activated modal, always reset the start mouse
+			 * position of the towards mechanism to avoid losing focus,
+			 * and don't handle events
+			 */
+			// mouse_motion_towards_reinit(menu, event->mouse_xy);
+		}
+	}
+	else {
+		/* for mouse_motion_towards_block */
+		if (event->type == MOUSEMOVE) {
+			if (block->flag & (UI_BLOCK_MOVEMOUSE_QUIT | UI_BLOCK_POPOVER)) {
+				// mouse_motion_towards_reinit(menu, event->mouse_xy);
+			}
+		}
+
+		/* first block own event func */
+		if (block->block_event_func && block->block_event_func(C, block, event)) {
+			/* pass */
+		}
+		else {
+			int act = 0;
+
+			switch (event->type) {
+				/* Closing sub-levels of pull-downs.
+				 *
+				 * The actual event is handled by the button under the cursor.
+				 * This is done so we can right click on menu items even when they have sub-menus open.
+				 */
+				case RIGHTMOUSE: {
+					if (inside == false) {
+						if (event->value == KM_PRESS && (block->flag & UI_BLOCK_LOOP)) {
+							if (block->saferct.first) {
+								/* Currently right clicking on a top level pull-down (typically in the header)
+								 * just closes the menu and doesn't support immediately handling the RMB event.
+								 *
+								 * To support we would need RETURN_OUT_PARENT to be handled by
+								 * top-level buttons, not just menus. Note that this isn't very important
+								 * since it's easy to manually close these menus by clicking on them. */
+								menu->menuretval = (level > 0 && is_parent_inside) ? RETURN_OUT_PARENT : RETURN_OUT;
+							}
+						}
+						retval = WM_UI_HANDLER_BREAK;
+					}
+				} break;
+				/* Closing sub-levels of pull-downs. */
+				case EVT_LEFTARROWKEY: {
+					if (event->value == KM_PRESS && (block->flag & UI_BLOCK_LOOP)) {
+						if (block->saferct.first) {
+							menu->menuretval = RETURN_OUT;
+						}
+					}
+
+					retval = WM_UI_HANDLER_BREAK;
+				} break;
+				/* Opening sub-levels of pull-downs. */
+				case EVT_RIGHTARROWKEY: {
+					if (event->value == KM_PRESS && (block->flag & UI_BLOCK_LOOP)) {
+						if (ui_menu_pass_event_to_parent_if_nonactive(menu, but, level, is_parent_menu, retval)) {
+							break;
+						}
+
+						but = ui_region_find_active_but(region);
+
+						if (!but) {
+							/* no item active, we make first active */
+							if (block->direction & UI_DIR_UP) {
+								but = (uiBut *)block->buttons.last;
+							}
+							else {
+								but = (uiBut *)block->buttons.first;
+							}
+						}
+
+						if (but && ELEM(but->type, UI_BTYPE_PULLDOWN)) {
+							ui_handle_button_activate(C, region, but, BUTTON_ACTIVATE_OPEN);
+						}
+					}
+
+					retval = WM_UI_HANDLER_BREAK;
+				} break;
+			}
+		}
+
+		/* here we check return conditions for menus */
+		if (block->flag & UI_BLOCK_LOOP) {
+			/* If we click outside the block, verify if we clicked on the
+			 * button that opened us, otherwise we need to close,
+			 *
+			 * note that there is an exception for root level menus and
+			 * popups which you can click again to close.
+			 *
+			 * Events handled above may have already set the return value,
+			 * don't overwrite them, see: #61015.
+			 */
+			if ((inside == false) && (menu->menuretval == 0)) {
+				uiSafetyRect *saferct = (uiSafetyRect *)block->saferct.first;
+
+				if (ELEM(event->type, LEFTMOUSE, MIDDLEMOUSE, RIGHTMOUSE)) {
+					if (ELEM(event->value, KM_PRESS, KM_DBL_CLICK)) {
+						if (is_parent_menu == false) {
+							/* for root menus, allow clicking to close */
+							if (block->flag & UI_BLOCK_OUT_1) {
+								menu->menuretval = RETURN_OK;
+							}
+							else {
+								menu->menuretval = RETURN_OUT;
+							}
+						}
+						else if (saferct && !LIB_rctf_isect_pt(&saferct->parent, float(event->mouse_xy[0]), float(event->mouse_xy[1]))) {
+							if (block->flag & UI_BLOCK_OUT_1) {
+								menu->menuretval = RETURN_OK;
+							}
+							else {
+								menu->menuretval = RETURN_OUT;
+							}
+						}
+					}
+					else if (ELEM(event->value, KM_RELEASE, KM_CLICK)) {
+						/* For buttons that use a hold function,
+						 * exit when mouse-up outside the menu. */
+						if (block->flag & UI_BLOCK_POPUP_HOLD) {
+							/* NOTE: we could check the cursor is over the parent button. */
+							menu->menuretval = RETURN_CANCEL;
+							retval = WM_UI_HANDLER_CONTINUE;
+						}
+					}
+				}
+			}
+
+			if (menu->menuretval) {
+				/* pass */
+			}
+			else if (event->type == EVT_ESCKEY && event->value == KM_PRESS) {
+				/* Escape cancels this and all preceding menus. */
+				menu->menuretval = RETURN_CANCEL;
+			}
+			else if (ELEM(event->type, EVT_RETKEY, EVT_PADENTER) && event->value == KM_PRESS) {
+				uiBut *but_active = ui_region_find_active_but(region);
+				uiBut *but_default = ui_region_find_first_but_test_flag(region, UI_ACTIVE_DEFAULT, UI_HIDDEN);
+				if (but_active && menu->keynav_state.is_keynav) {
+					/* Key-navigation activates the button navigated onto, not the default. */
+				}
+				else if ((but_default != nullptr) && ((but_default->type == UI_BTYPE_BUT) && ((but_default->active == nullptr) || (but_default->active->state == BUTTON_STATE_HIGHLIGHT)))) {
+					/* Regarding the #BUTTON_STATE_HIGHLIGHT check above.
+					 * It's important to run immediately in this case. Letting the button flash first
+					 * (see #BUTTON_STATE_WAIT_FLASH) delays running it until a timer fires,
+					 * so events after "Return" reach the popup while it's still open and are lost.
+					 * This can happen while typing quickly or a slow redraw.
+					 * It also happens during tests that use simulated events. */
+					UI_but_execute(C, region, but_default);
+					retval = WM_UI_HANDLER_BREAK;
+				}
+				else if ((but_default != nullptr) && (but_default->active == nullptr)) {
+					// ui_handle_button_activate_by_type(C, region, but_default);
+				}
+				/* enter will always close this block, we let the event
+				 * get handled by the button if it is activated, otherwise we cancel */
+				else if (but_active == nullptr) {
+					menu->menuretval = RETURN_CANCEL | RETURN_POPUP_OK;
+				}
+			}
+			else {
+
+				/* check mouse moving outside of the menu */
+				if (inside == false && (block->flag & (UI_BLOCK_MOVEMOUSE_QUIT | UI_BLOCK_POPOVER))) {
+					uiSafetyRect *saferct;
+
+					// mouse_motion_towards_check(block, menu, event->mouse_xy, is_parent_inside == false);
+
+					/* Check for all parent rects, enables arrow-keys to be used. */
+					for (saferct = (uiSafetyRect *)block->saferct.first; saferct; saferct = (uiSafetyRect *)saferct->next) {
+						/* for mouse move we only check our own rect, for other
+						 * events we check all preceding block rects too to make
+						 * arrow keys navigation work */
+						if (event->type != MOUSEMOVE || saferct == (uiSafetyRect *)block->saferct.first) {
+							if (LIB_rctf_isect_pt(&saferct->parent, float(event->mouse_xy[0]), float(event->mouse_xy[1]))) {
+								break;
+							}
+							if (LIB_rctf_isect_pt(&saferct->safety, float(event->mouse_xy[0]), float(event->mouse_xy[1]))) {
+								break;
+							}
+						}
+					}
+
+					/* strict check, and include the parent rect */
+					if (!saferct && level > 0) {
+						if (block->flag & UI_BLOCK_OUT_1) {
+							menu->menuretval = RETURN_OK;
+						}
+						else {
+							menu->menuretval = RETURN_OUT;
+						}
+					}
+				}
+			}
+
+			/* end switch */
+		}
+	}
+
+	/* Don't handle double click events, re-handle as regular press/release. */
+	if (retval == WM_UI_HANDLER_CONTINUE && event->value == KM_DBL_CLICK) {
+		return retval;
+	}
+
+	/* if we set a menu return value, ensure we continue passing this on to
+	 * lower menus and buttons, so always set continue then, and if we are
+	 * inside the region otherwise, ensure we swallow the event */
+	if (menu->menuretval) {
+		return WM_UI_HANDLER_CONTINUE;
+	}
+	if (inside) {
+		return WM_UI_HANDLER_BREAK;
+	}
+	return retval;
+}
+
+ROSE_STATIC int ui_handle_region_semi_modal_buttons(rContext *C, const wmEvent *event, ARegion *region) {
+	const uiBut *active_but = ui_region_find_active_but(region);
+	/* If there's a fully modal button, it has priority. */
+	if (active_but) {
+		ROSE_assert(active_but->semi_modal_state == NULL);
+		if (ui_but_modal_state(active_but->active->state)) {
+			return WM_UI_HANDLER_CONTINUE;
+		}
+	}
+
+	int retval = WM_UI_HANDLER_CONTINUE;
+
+	foreach_semi_modal_but_as_active(C, region, [&](uiBut *semi_modal_but) {
+		if (retval == WM_UI_HANDLER_CONTINUE) {
+			retval = ui_handle_button_event(C, event, semi_modal_but);
+		}
+	});
+
+	return retval;
+}
+
+ROSE_STATIC int ui_region_handler(rContext *C, const wmEvent *evt, void *user_data) {
+	wmWindow *window = CTX_wm_window(C);
+	ARegion *region = CTX_wm_region(C);
+	int retval = WM_UI_HANDLER_CONTINUE;
+
+	if (region == NULL || LIB_listbase_is_empty(&region->uiblocks)) {
+		return retval;
+	}
+
+	/* either handle events for already activated button or try to activate */
+	uiBut *but = ui_region_find_active_but(region);
+	
+	if (retval == WM_UI_HANDLER_CONTINUE) {
+		// retval = handler_panel_region(C, evt, region, but);
+	}
+
+	if (retval == WM_UI_HANDLER_CONTINUE) {
+		retval = ui_handle_region_semi_modal_buttons(C, evt, region);
+	}
+
+	if (retval == WM_UI_HANDLER_CONTINUE) {
+		if (but) {
+			retval = ui_handle_button_event(C, evt, but);
+		}
+		else {
+			retval = ui_handle_button_over(C, evt, region);
+		}
+	}
+
+	/* delayed apply callbacks */
+	ui_apply_but_funcs_after(C);
+
+	return retval;
+}
+
+ROSE_STATIC void ui_region_handler_remove(rContext *C, void *user_data) {
+	ARegion *region = CTX_wm_region(C);
+	if (region == NULL) {
+		return;
+	}
+
+	UI_blocklist_free(C, region);
+	Screen *screen = CTX_wm_screen(C);
+	if (screen == NULL) {
+		return;
+	}
+
+	/* delayed apply callbacks, but not for screen level regions, those
+	 * we rather do at the very end after closing them all, which will
+	 * be done in ui_region_handler/window */
+	if (!LIB_haslink(&screen->regionbase, region)) {
+		ui_apply_but_funcs_after(C);
+	}
+}
+
+void UI_region_handlers_add(ListBase *handlers) {
+	/** We just ensure the handler in the listbase, we don't need to call #ui_region_handler_remove. */
+	WM_event_remove_ui_handler(handlers, ui_region_handler, ui_region_handler_remove, NULL, false);
+	WM_event_add_ui_handler(NULL, handlers, ui_region_handler, ui_region_handler_remove, NULL, 0);
+}
+
+/** \} */

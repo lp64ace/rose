@@ -24,6 +24,7 @@ typedef struct rContext {
 		struct Screen *screen;
 		struct ScrArea *area;
 		struct ARegion *region;
+		struct ARegion *region_popup;
 	} wm;
 
 	struct {
@@ -238,6 +239,10 @@ struct ARegion *CTX_wm_region(const rContext *ctx) {
 	return ctx->wm.region;
 }
 
+struct ARegion *CTX_wm_region_popup(const rContext *ctx) {
+	return ctx->wm.region_popup;
+}
+
 struct ReportList *CTX_wm_reports(const rContext *C) {
 	if (C->wm.manager) {
 		return &C->wm.manager->runtime->reports;
@@ -345,6 +350,10 @@ void CTX_wm_area_set(rContext *ctx, struct ScrArea *area) {
 
 void CTX_wm_region_set(rContext *ctx, struct ARegion *region) {
 	ctx->wm.region = region;
+}
+
+void CTX_wm_region_popup_set(rContext *ctx, struct ARegion *region) {
+	ctx->wm.region_popup = region;
 }
 
 void CTX_data_main_set(rContext *ctx, struct Main *main) {

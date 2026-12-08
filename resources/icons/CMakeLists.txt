@@ -18,10 +18,15 @@ set(SVG_FILENAMES_NOEXT
 	file_3d
 	file_blank
 	file_folder
+	file_new
 	file_parent
 	file_refresh
 	file_rose
+	file_tick
 	forward
+	import
+	quit
+	view3d
 )
 
 set(SVG_CONTENTS_H)

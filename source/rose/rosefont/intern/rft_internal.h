@@ -116,6 +116,7 @@ char *rft_display_name(struct FontRFT *font);
 void rft_font_boundbox_foreach_glyph(struct FontRFT *font, const char *str, size_t str_len, bool (*user_fn)(const char *str, size_t str_step_ofs, const struct rcti *bounds, void *user_data), void *user_data);
 
 size_t rft_str_offset_from_cursor_position(struct FontRFT *font, const char *str, size_t str_len, int location_x);
+int rft_str_offset_to_cursor_position(struct FontRFT *font, const char *str, size_t str_len, size_t str_offset, const int cursor_width);
 
 void rft_str_offset_to_glyph_bounds(struct FontRFT *font, const char *str, size_t str_offset, struct rcti *glyph_bounds);
 

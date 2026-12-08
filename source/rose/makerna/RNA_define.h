@@ -81,6 +81,7 @@ void RNA_def_property_clear_flag(struct PropertyRNA *prop, ePropertyFlag flag);
 void RNA_def_property_boolean_sdna(struct PropertyRNA *prop, const char *structname, const char *propname, int64_t booleanbit);
 void RNA_def_property_int_sdna(struct PropertyRNA *prop, const char *structname, const char *propname);
 void RNA_def_property_float_sdna(struct PropertyRNA *prop, const char *structname, const char *propname);
+void RNA_def_property_enum_sdna(struct PropertyRNA *prop, const char *structname, const char *propname);
 void RNA_def_property_string_sdna(struct PropertyRNA *prop, const char *structname, const char *propname);
 void RNA_def_property_pointer_sdna(struct PropertyRNA *prop, const char *structname, const char *propname);
 void RNA_def_property_collection_sdna(struct PropertyRNA *prop, const char *structname, const char *propname, const char *lengthpropname);
@@ -88,6 +89,7 @@ void RNA_def_property_collection_sdna(struct PropertyRNA *prop, const char *stru
 void RNA_def_property_struct_type(struct PropertyRNA *prop, const char *type);
 void RNA_def_property_array(struct PropertyRNA *prop, int length);
 
+void RNA_def_property_enum_funcs(struct PropertyRNA *prop, const char *get, const char *set, const char *item);
 void RNA_def_property_string_funcs(struct PropertyRNA *prop, const char *get, const char *length, const char *set);
 void RNA_def_property_collection_funcs(struct PropertyRNA *prop, const char *begin, const char *next, const char *end, const char *get, const char *length, const char *lookupint, const char *lookupstring);
 
@@ -203,6 +205,16 @@ int rna_Property_description_length(struct PointerRNA *ptr);
  * \{ */
 
 char *rna_NlaStrip_path(const struct PointerRNA *ptr);
+
+/** \} */
+
+/* -------------------------------------------------------------------- */
+/** \name Screen Exposed Functions
+ * \{ */
+
+int rna_Area_type_get(struct PointerRNA *ptr);
+void rna_Area_type_set(struct PointerRNA *ptr, int value);
+void rna_Area_type_update(struct rContext *C, struct PointerRNA *ptr);
 
 /** \} */
 

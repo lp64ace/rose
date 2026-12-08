@@ -48,7 +48,7 @@ macro(windows_find_package
 	package_name
 )
 	if(WITH_WINDOWS_FIND_MODULES)
-		find_package(${package_name})
+		find_package(${package_name} REQUIRED PATHS ${LIBDIR}/${package_name}/lib/cmake)
 	endif()
 endmacro()
 
@@ -70,18 +70,11 @@ set(FREETYPE_LIBRARIES ${LIBDIR}/freetype/lib/freetype.lib)
 
 set(EIGEN3_INCLUDE_DIRS ${CMAKE_SOURCE_DIR}/extern/Eigen3)
 
-set(TBB_INCLUDE_DIRS ${LIBDIR}/tbb/include)
-set(TBB_LIBRARIES
-	${LIBDIR}/tbb/lib/tbb.lib
-	${LIBDIR}/tbb/lib/tbb12.lib
-	${LIBDIR}/tbb/lib/tbbmalloc.lib
-	${LIBDIR}/tbb/lib/tbbmalloc_proxy.lib
-)
-set(TBB_BINARIES
-	${LIBDIR}/tbb/bin/tbb12.dll
-	${LIBDIR}/tbb/bin/tbbmalloc.dll
-	${LIBDIR}/tbb/bin/tbbmalloc_proxy.dll
-)
+windows_find_package(TBB)
+
+set(TBB_LIBRARIES TBB::tbb TBB::tbbmalloc TBB::tbbmalloc_proxy)
+set(TBB_LIBRARIES_NDEBUG ${LIBDIR}/tbb/bin/tbb12.dll ${LIBDIR}/tbb/bin/tbbmalloc.dll ${LIBDIR}/tbb/bin/tbbmalloc_proxy.dll)
+set(TBB_BINARIES_DEBUG ${LIBDIR}/tbb/bin/tbb12_debug.dll ${LIBDIR}/tbb/bin/tbbmalloc_debug.dll ${LIBDIR}/tbb/bin/tbbmalloc_proxy_debug.dll)
 
 set(ZSTD_INCLUDE_DIRS ${LIBDIR}/zstd/include)
 set(ZSTD_LIBRARIES ${LIBDIR}/zstd/lib/zstd_static.lib)

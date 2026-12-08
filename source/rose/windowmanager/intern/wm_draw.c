@@ -85,7 +85,7 @@ ROSE_INLINE void wm_draw_region_buffer_create(ARegion *region, bool viewport) {
 		}
 		else {
 			const TextureUsage usage = GPU_TEXTURE_USAGE_SHADER_READ;
-			GPUOffScreen *offscreen = GPU_offscreen_create(region->sizex, region->sizey, false, GPU_RGB8, usage, NULL);
+			GPUOffScreen *offscreen = GPU_offscreen_create(region->sizex, region->sizey, false, GPU_RGBA8, usage, NULL);
 			if (!offscreen) {
 				return;
 			}
@@ -166,6 +166,87 @@ ROSE_INLINE void wm_draw_region_blit(ARegion *region, int view) {
 	}
 	else {
 		GPU_offscreen_draw_to_screen(region->draw_buffer->offscreen, region->winrct.xmin, region->winrct.ymin);
+	}
+}
+
+ROSE_INLINE wm_draw_region_blend(ARegion *region, int view, bool blend) {
+	if (!region->draw_buffer) {
+		return;
+	}
+
+	/* Alpha is always 1, except when blend timer is running. */
+	float alpha = 1.0f;
+	if (alpha <= 0.0f) {
+		return;
+	}
+
+	if (!blend) {
+		alpha = 1.0f;
+	}
+
+	/* #wmOrtho for the screen has this same offset. */
+	const float halfx = GLA_PIXEL_OFS / (LIB_rcti_size_x(&region->winrct) + 1);
+	const float halfy = GLA_PIXEL_OFS / (LIB_rcti_size_y(&region->winrct) + 1);
+
+	rcti rect_geo = region->winrct;
+	rect_geo.xmax += 1;
+	rect_geo.ymax += 1;
+
+	rctf rect_tex;
+	rect_tex.xmin = halfx;
+	rect_tex.ymin = halfy;
+	rect_tex.xmax = 1.0f + halfx;
+	rect_tex.ymax = 1.0f + halfy;
+
+	float alpha_easing = 1.0f - alpha;
+	alpha_easing = 1.0f - alpha_easing * alpha_easing;
+
+	/* Slide vertical panels. */
+	float ofs_x = LIB_rcti_size_x(&region->winrct) * (1.0f - alpha_easing);
+	if (RGN_ALIGN_ENUM_FROM_MASK(region->alignment) == RGN_ALIGN_RIGHT) {
+		rect_geo.xmin += ofs_x;
+		rect_tex.xmax *= alpha_easing;
+		alpha = 1.0f;
+	}
+	else if (RGN_ALIGN_ENUM_FROM_MASK(region->alignment) == RGN_ALIGN_LEFT) {
+		rect_geo.xmax -= ofs_x;
+		rect_tex.xmin += 1.0f - alpha_easing;
+		alpha = 1.0f;
+	}
+
+	/* Not the same layout as #rctf/#rcti. */
+	const float rectt[4] = {rect_tex.xmin, rect_tex.ymin, rect_tex.xmax, rect_tex.ymax};
+	const float rectg[4] = {rect_geo.xmin, rect_geo.ymin, rect_geo.xmax, rect_geo.ymax};
+
+	if (blend) {
+		GPU_blend(GPU_BLEND_ALPHA);
+	}
+
+	/* Setup actual texture. */
+	GPUTexture *texture = WM_draw_region_texture(region, view);
+
+	GPUShader *shader = GPU_shader_get_builtin_shader(GPU_SHADER_2D_IMAGE_RECT_COLOR);
+	GPU_shader_bind(shader);
+
+	int color_loc = GPU_shader_get_builtin_uniform(shader, GPU_UNIFORM_COLOR);
+	int rect_tex_loc = GPU_shader_get_uniform(shader, "rect_icon");
+	int rect_geo_loc = GPU_shader_get_uniform(shader, "rect_geom");
+	int texture_bind_loc = GPU_shader_get_sampler_binding(shader, "image");
+
+	GPU_texture_bind(texture, texture_bind_loc);
+
+	GPU_shader_uniform_float_ex(shader, rect_tex_loc, 4, 1, rectt);
+	GPU_shader_uniform_float_ex(shader, rect_geo_loc, 4, 1, rectg);
+	GPU_shader_uniform_float_ex(shader, color_loc, 4, 1, (const float[4]){1, 1, 1, 1});
+
+	GPUBatch *quad = GPU_batch_preset_quad();
+	GPU_batch_set_shader(quad, shader);
+	GPU_batch_draw(quad);
+
+	GPU_texture_unbind(texture);
+
+	if (blend) {
+		GPU_blend(GPU_BLEND_NONE);
 	}
 }
 
@@ -431,7 +512,7 @@ ROSE_INLINE void wm_draw_window_onscreen(rContext *C, wmWindow *window, int view
 		if (!region->visible) {
 			continue;
 		}
-		wm_draw_region_blit(region, view);
+		wm_draw_region_blend(region, 0, true);
 	}
 
 	WM_window_viewport(window);
@@ -455,7 +536,7 @@ void wm_window_update_animation_time(WindowManager *wm, wmWindow *window) {
 	window->fps = 1.0f / (float)dt;
 
 	/** 30 frames per second updates for the statistics. */
-	if (t - window->runtime.last_frame_statistics_reset_time >= 0.25f) {
+	if (t - window->runtime.last_frame_statistics_reset_time >= 0.5f) {
 		double duration = t - window->runtime.last_frame_statistics_reset_time;
 		memcpy(&window->runtime.last, &window->runtime.next, sizeof(window->runtime.last));
 		window->runtime.last_frame_statistics_reset_time = t;

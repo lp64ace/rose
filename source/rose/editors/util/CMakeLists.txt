@@ -34,7 +34,6 @@ set(LIB
 	rose::source::roselib
 	rose::source::rosekernel
 	rose::source::dna
-	rose::source::rna
 	
 	# External Library Dependencies
 	

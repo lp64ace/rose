@@ -263,6 +263,8 @@ void WM_keyconfig_init(rContext *C) {
 		wm->runtime->defaultconf = WM_keyconfig_new(wm, "Rose");
 	}
 
+	WM_keymap_window(wm->runtime->defaultconf);
+
 	ED_spacetypes_keymap(wm->runtime->defaultconf);
 }
 
@@ -301,6 +303,8 @@ ROSE_INLINE void wm_init_manager(rContext *C, struct Main *main) {
 void WM_init(rContext *C) {
 	KER_cpp_types_init();
 	KER_idtype_init();
+
+	WM_panel_type_init();
 
 	RNA_init();
 
@@ -351,6 +355,8 @@ void WM_exit(rContext *C) {
 
 	ED_spacetypes_exit();
 	WM_operatortype_clear();
+
+	WM_panel_type_exit();
 
 	CTX_free(C);
 

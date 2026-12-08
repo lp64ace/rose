@@ -25,7 +25,7 @@
 
 ARegion *ui_region_temp_add(Screen *screen) {
 	ARegion *region = MEM_callocN(sizeof(ARegion), "ARegion");
-	LIB_addhead(&screen->regionbase, region);
+	LIB_addtail(&screen->regionbase, region);
 
 	region->regiontype = RGN_TYPE_TEMPORARY;
 	region->alignment = RGN_ALIGN_FLOAT;
@@ -48,5 +48,8 @@ void ui_region_temp_remove(rContext *C, Screen *screen, ARegion *region) {
 
 	if (CTX_wm_region(C) == region) {
 		CTX_wm_region_set(C, NULL);
+	}
+	if (CTX_wm_region_popup(C) == region) {
+		CTX_wm_region_popup_set(C, NULL);
 	}
 }

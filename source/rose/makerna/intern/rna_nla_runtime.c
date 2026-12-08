@@ -41,6 +41,8 @@ char *rna_NlaStrip_path(const PointerRNA *ptr) {
 			}
 		}
 	}
+
+	return NULL;
 }
 
 /** \} */

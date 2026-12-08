@@ -4,6 +4,8 @@
 
 #include "KER_screen.h"
 
+#include "ED_screen.h"
+
 #include "UI_interface.h"
 
 #include "LIB_array.hh"
@@ -88,7 +90,7 @@ ROSE_INLINE void ui_layout_add_padding_button(uiLayoutRoot *root) {
 		uiLayout *prev_layout = block->layout;
 
 		block->layout = root->layout;
-		uiDefBut(block, UI_BTYPE_SEPR, ICON_NONE, "", 0, 0, root->padding, root->padding, NULL, UI_POINTER_NIL, 0, 0, 0);
+		uiDefBut(block, BUTTP1(UI_BTYPE_SEPR), "", 0, 0, root->padding, root->padding, NULL, 0, 0);
 		block->layout = prev_layout;
 	}
 }
@@ -135,6 +137,13 @@ ROSE_INLINE void ui_item_init_from_parent(uiLayout *layout, uiLayout *parent) {
 	layout->root = parent->root;
 	layout->parent = parent;
 	LIB_addtail(&parent->items, layout);
+}
+
+uiLayout *UI_layout_absolute(uiLayout *parent) {
+	uiLayout *layout = MEM_cnew<uiLayout>("uiLayout");
+	ui_item_init_from_parent(layout, parent);
+	UI_block_layout_set_current(layout->root->block, layout);
+	return layout;
 }
 
 uiLayout *UI_layout_row(uiLayout *parent, int space) {
@@ -199,6 +208,19 @@ void UI_block_layout_free(uiBlock *block) {
 	LISTBASE_FOREACH_MUTABLE(uiLayoutRoot *, root, &block->layouts) {
 		ui_layout_free(root->layout);
 		MEM_delete(root);
+	}
+}
+
+void UI_layout_seprator(struct uiLayout *layout, float factor, int type) {
+	uiBlock *block = UI_layout_block(layout);
+	const bool is_menu = ui_block_is_menu(block);
+	const int space = (is_menu) ? 7 * PIXELSIZE : 6 * PIXELSIZE;
+	bool is_vertical_bar = (layout->w == 0);
+	UI_block_layout_set_current(block, layout);
+	uiBut *but = uiDefBut(block, BUTTP1(type), "", 0, 0, space, space, NULL, 0.0f, 0.0f);
+	if (but->type == UI_BTYPE_SEPR_LINE && is_vertical_bar) {
+		uiButSeprLine *but_sepr = (uiButSeprLine *)but;
+		but_sepr->line |= UI_BUT_LINE_VERTICAL;
 	}
 }
 
@@ -416,7 +438,7 @@ void ui_layout_add_but(uiLayout *layout, uiBut *but) {
 	int w, h;
 	ui_item_size(static_cast<uiItem *>(item), &w, &h);
 	/** we can flag the button as not expandable, depending on its size. */
-	if (w <= 2 * UI_UNIT_X && (but->name == NULL || but->name[0] == '\0')) {
+	if (w <= 2 * UI_UNIT_X && !but->str[0]) {
 		item->flag |= UI_ITEM_FIXED_SIZE;
 	}
 	LIB_addtail(&layout->items, item);
@@ -716,7 +738,7 @@ ROSE_INLINE void ui_item_layout_col(uiLayout *layout) {
 		}
 
 		y -= h;
-		ui_item_position(nested, x, y, layout->w, h);
+		ui_item_position(nested, x, y, w, h);
 		const int cnt = spaces_after_col_item(layout, nested, nested->next);
 		y -= cnt * layout->space;
 	}
@@ -751,7 +773,7 @@ ROSE_INLINE void ui_item_layout_row(uiLayout *layout) {
 			w = ui_item_fit(flex, x, raww, layout->w, last == nested, layout->alignment); // Flex
 		}
 
-		ui_item_position(nested, x, y - layout->h, w, layout->h);
+		ui_item_position(nested, x, y - h, w, h);
 
 		const int cnt = spaces_after_row_item(layout, nested, nested->next);
 		x += w + cnt * layout->space;
@@ -936,7 +958,7 @@ static void ui_paneltype_draw_impl(rContext *C, PanelType *pt, uiLayout *layout,
 		if (child->poll == NULL || child->poll(C, child)) {
 			/* Add space if something was added to the layout. */
 			if (!LIB_listbase_is_empty(&layout->items) && item_last != (uiItem *)layout->items.last) {
-				uiDefBut(block, UI_BTYPE_SEPR, ICON_NONE, "", 0, 0, layout->space, layout->space, NULL, UI_POINTER_NIL, 0, 0, 0);
+				uiDefBut(block, BUTTP1(UI_BTYPE_SEPR), "", 0, 0, layout->space, layout->space, NULL, 0, 0);
 				item_last = (uiItem *)layout->items.last;
 			}
 
@@ -948,6 +970,19 @@ static void ui_paneltype_draw_impl(rContext *C, PanelType *pt, uiLayout *layout,
 
 void UI_paneltype_draw(rContext *C, PanelType *pt, uiLayout *layout) {
 	ui_paneltype_draw_impl(C, pt, layout, false);
+}
+
+/** \} */
+
+/* -------------------------------------------------------------------- */
+/** \name UI Layout Templates
+ * \{ */
+
+void template_header(uiLayout *layout, rContext *C) {
+	uiLayout *absolute = UI_layout_absolute(layout);
+	uiBlock *block = UI_layout_block(absolute);
+
+	ED_area_header_switch_button(C, block, 0);
 }
 
 /** \} */

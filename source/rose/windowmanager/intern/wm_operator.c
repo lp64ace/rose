@@ -241,3 +241,30 @@ void WM_operatortypes_register() {
 }
 
 /** \} */
+
+/* -------------------------------------------------------------------- */
+/** \name Operator Registration & Keymaps
+ * \{ */
+
+void WM_keymap_window(wmKeyConfig *keyconf) {
+	/* Window --------------------------------------------------------- */
+	wmKeyMap *keymap = WM_keymap_ensure(keyconf, "Window", SPACE_EMPTY, RGN_TYPE_WINDOW);
+
+	/* clang-format off */
+
+	WM_keymap_add_item(keymap, "WM_OT_open_mainfile", &(KeyMapItem_Params){
+		.type = EVT_OKEY,
+		.value = KM_PRESS,
+		.modifier = KM_CTRL,
+	});
+
+	WM_keymap_add_item(keymap, "WM_OT_save_mainfile", &(KeyMapItem_Params){
+		.type = EVT_SKEY,
+		.value = KM_PRESS,
+		.modifier = KM_CTRL,
+	});
+
+	/* clang-format on */
+}
+
+/** \} */

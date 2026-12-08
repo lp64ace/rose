@@ -59,7 +59,7 @@ void IDNode::init_copy_on_write(ID *id_cow_hint) {
 	 * bindings. Rest of data we'll be copying to the new datablock when
 	 * it is actually needed. */
 	if (id_cow_hint != nullptr) {
-		// BLI_assert(deg_copy_on_write_is_needed(id_orig));
+		// ROSE_assert(deg_copy_on_write_is_needed(id_orig));
 		if (deg_copy_on_write_is_needed(id_orig)) {
 			id_cow = id_cow_hint;
 		}

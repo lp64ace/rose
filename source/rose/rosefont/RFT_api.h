@@ -1,6 +1,7 @@
 #ifndef RFT_API_H
 #define RFT_API_H
 
+#include "LIB_listbase.h"
 #include "LIB_sys_types.h"
 
 #ifdef __cplusplus
@@ -126,6 +127,10 @@ void RFT_boundbox_foreach_glyph(int fontid, const char *str, size_t str_len, RFT
  * Get the byte offset within a string, selected by mouse at a horizontal location.
  */
 size_t RFT_str_offset_from_cursor_position(int fontid, const char *str, size_t str_len, int location_x);
+/**
+ * Return left edge of text cursor (caret), given a character offset and cursor width.
+ */
+int RFT_str_offset_to_cursor(int fontid, const char *str, size_t str_len, size_t str_offset, int cursor_width);
 
 /**
  * Return bounds of the glyph rect at the string offset.
@@ -144,6 +149,18 @@ size_t RFT_width_to_rstrlen(int fontid, const char *str, size_t str_len, float w
  */
 void RFT_boundbox_ex(int fontid, const char *str, size_t str_len, struct rcti *box, struct ResultRFT *r_info);
 void RFT_boundbox(int fontid, const char *str, size_t str_len, struct rcti *box);
+
+typedef struct BoundsRFT {
+	struct BoundsRFT *prev, *next;
+	int min;
+	int max;
+} BoundsRFT;
+
+/**
+ * Return bounds of selection boxes (#BoundsRFT). There is just one normally but there could
+ * be more for multi-line and when containing text of differing directions.
+ */
+ListBase RFT_str_selection_boxes(int fontid, const char *str, size_t str_len, size_t sel_start, size_t sel_length);
 
 /* \} */
 

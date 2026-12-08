@@ -12,6 +12,15 @@ extern "C" {
 #define ROSE_UTF8_ERR ((unsigned int)-1)
 
 /* -------------------------------------------------------------------- */
+/** \name Unicode Symbols
+ * \{ */
+
+#define ROSE_STR_UTF8_EM_DASH "\xe2\x80\x94"
+#define ROSE_STR_UTF8_HORIZONTAL_ELLIPSIS "\xe2\x80\xa6"
+
+/** \} */
+
+/* -------------------------------------------------------------------- */
 /** \name Unicode
  * \{ */
 
@@ -36,6 +45,8 @@ const char *LIB_str_find_prev_char_utf8(const char *p, const char *str_start);
 
 bool LIB_str_cursor_step_next_utf8(const char *str, int str_maxlen, int *pos);
 bool LIB_str_cursor_step_prev_utf8(const char *str, int str_maxlen, int *pos);
+
+ptrdiff_t LIB_str_utf8_invalid_byte(const char *str, size_t str_len);
 
 typedef enum eStrCursorJumpType {
 	STRCUR_JUMP_NONE,
