@@ -284,7 +284,7 @@ char *WM_keymap_item_raw_to_string(const bool shift, const bool ctrl, const bool
 		array[index++] = WM_key_event_string(EVT_LEFTALTKEY, true);
 		array[index++] = space;
 	}
-	if (alt == KM_MOD_HELD) {
+	if (oskey == KM_MOD_HELD) {
 		array[index++] = WM_key_event_string(EVT_OSKEY, true);
 		array[index++] = space;
 	}
