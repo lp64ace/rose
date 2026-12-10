@@ -149,6 +149,8 @@ enum {
 	UI_BLOCK_OUT_1 = 1 << 7,
 	UI_BLOCK_POPUP_HOLD = 1 << 8,
 	UI_BLOCK_SHOW_SHORTCUT_ALWAYS = 1 << 9,
+	UI_BLOCK_CLIPTOP = 1 << 10,
+	UI_BLOCK_CLIPBOTTOM = 1 << 11,
 };
 
 /** #uiBlock->direction */
@@ -654,6 +656,8 @@ void UI_layout_scale_x_set(struct uiLayout *layout, float scale);
 void UI_layout_scale_y_set(struct uiLayout *layout, float scale);
 void UI_layout_unit_x_set(struct uiLayout *layout, float unit);
 void UI_layout_unit_y_set(struct uiLayout *layout, float unit);
+float UI_layout_unit_x_get(const struct uiLayout *layout);
+float UI_layout_unit_y_get(const struct uiLayout *layout);
 void UI_layout_fit(struct uiLayout *layout, float x, float y);
 
 void UI_block_layout_resolve(struct uiBlock *block, int *r_x, int *r_y);

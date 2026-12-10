@@ -61,7 +61,12 @@ ROSE_INLINE void topbar_exit(WindowManager *wm, ScrArea *area) {
 void topbar_menu_create_file_import(rContext *C, uiLayout *layout, void *arg1) {
 	uiBlock *block = UI_layout_block(layout);
 
-	uiDefBut(block, BUTTP1(UI_BTYPE_BUT), "Autodesk FBX", 0, 0, 0, UI_UNIT_Y, NULL, 0, 0);
+	wmOperatorType *ot_fbx = WM_operatortype_find("WM_OT_fbx_import", false);
+
+	uiBut *but;
+
+	but = uiDefBut(block, BUTTP1(UI_BTYPE_BUT), "Autodesk FBX", 0, 0, 0, UI_UNIT_Y, NULL, 0, 0);
+	UI_but_operator_set(but, ot_fbx, OP_INVOKE_DEFAULT, NULL);
 
 	block->flag |= UI_BLOCK_SHOW_SHORTCUT_ALWAYS;
 }
@@ -71,20 +76,24 @@ void topbar_menu_create_file(rContext *C, uiLayout *layout, void *arg1) {
 
 	wmOperatorType *ot_open = WM_operatortype_find("WM_OT_open_mainfile", false);
 	wmOperatorType *ot_save = WM_operatortype_find("WM_OT_save_mainfile", false);
+	wmOperatorType *ot_quit = WM_operatortype_find("WM_OT_quit_rose", false);
+
+	UI_layout_unit_x_set(layout, 10);
 
 	uiBut *but;
 	
 	but = uiDefIconTextBut(block, BUTTP1(UI_BTYPE_BUT), ICON_FILE_NEW, "New", 0, 0, 0, UI_UNIT_Y, NULL, 0, 0);
 	but = uiDefIconTextBut(block, BUTTP1(UI_BTYPE_BUT), ICON_FILE_FOLDER, "Open", 0, 0, 0, UI_UNIT_Y, NULL, 0, 0);
-	UI_but_operator_set(but, ot_open, OP_EXEC_DEFAULT, NULL);
+	UI_but_operator_set(but, ot_open, OP_INVOKE_DEFAULT, NULL);
 	UI_layout_seprator(layout, 1.0f, UI_BTYPE_SEPR_LINE);
 	but = uiDefIconTextBut(block, BUTTP1(UI_BTYPE_BUT), ICON_FILE_TICK, "Save", 0, 0, 0, UI_UNIT_Y, NULL, 0, 0);
-	UI_but_operator_set(but, ot_save, OP_EXEC_DEFAULT, NULL);
+	UI_but_operator_set(but, ot_save, OP_INVOKE_DEFAULT, NULL);
 	but = uiDefIconTextBut(block, BUTTP1(UI_BTYPE_BUT), ICON_NONE, "Save As...", 0, 0, 0, UI_UNIT_Y, NULL, 0, 0);
 	UI_layout_seprator(layout, 1.0f, UI_BTYPE_SEPR_LINE);
 	but = uiDefIconTextMenuBut(block, topbar_menu_create_file_import, NULL, ICON_IMPORT, "Import", 0, 0, 0, UI_UNIT_Y);
 	UI_layout_seprator(layout, 1.0f, UI_BTYPE_SEPR_LINE);
 	but = uiDefIconTextBut(block, BUTTP1(UI_BTYPE_BUT), ICON_QUIT, "Quit", 0, 0, 0, UI_UNIT_Y, NULL, 0, 0);
+	UI_but_operator_set(but, ot_quit, OP_INVOKE_DEFAULT, NULL);
 
 	block->flag |= UI_BLOCK_SHOW_SHORTCUT_ALWAYS;
 }
@@ -92,7 +101,11 @@ void topbar_menu_create_file(rContext *C, uiLayout *layout, void *arg1) {
 void topbar_menu_create_edit(rContext *C, uiLayout *layout, void *arg1) {
 	uiBlock *block = UI_layout_block(layout);
 
-	uiDefBut(block, BUTTP1(UI_BTYPE_BUT), "Settings", 0, 0, 0, UI_UNIT_Y, NULL, 0, 0);
+	UI_layout_unit_x_set(layout, 10);
+
+	uiBut *but;
+
+	but = uiDefIconTextBut(block, BUTTP1(UI_BTYPE_BUT), ICON_SETTINGS, "Settings", 0, 0, 0, UI_UNIT_Y, NULL, 0, 0);
 
 	block->flag |= UI_BLOCK_SHOW_SHORTCUT_ALWAYS;
 }

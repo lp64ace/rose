@@ -38,9 +38,6 @@
 #include <ctype.h>
 #include <stdio.h>
 
-#include <string>
-#include <optional>
-
 /* -------------------------------------------------------------------- */
 /** \name UI Style
  * \{ */
@@ -528,30 +525,21 @@ void UI_but_add_shortcut(uiBut *but, const char *shortcut_str, const bool do_str
 	ui_but_update(but, false);
 }
 
-ROSE_STATIC std::optional<std::string> ui_but_event_operator_string_from_operator(const rContext *C, wmOperatorType *ot, PointerRNA *ptr, eOpCallContext context) {
+ROSE_STATIC char *ui_but_event_operator_string_from_operator(const rContext *C, wmOperatorType *ot, PointerRNA *ptr, eOpCallContext context) {
 	ROSE_assert(ot != NULL);
-	IDProperty *prop = ptr ? (IDProperty *)(ptr->data) : NULL;
-
-	char *allocN = WM_key_event_operator_string(C, ot->idname, context, prop, true);
-	if (allocN) {
-		std::string ret = (allocN) ? allocN : "";
-		MEM_freeN(allocN);
-		return ret;
-	}
-
-	return std::nullopt;
+	return WM_key_event_operator_string(C, ot->idname, context, ptr ? ptr->data : NULL, true);
 }
 
-ROSE_STATIC std::optional<std::string> ui_but_event_operator_string(const rContext *C, uiBut *but) {
+ROSE_STATIC char *ui_but_event_operator_string(const rContext *C, uiBut *but) {
 	if (but->op_type != NULL) {
 		return ui_but_event_operator_string_from_operator(C, but->op_type, but->op_pointer, but->op_context);
 	}
 
-	return std::nullopt;
+	return NULL;
 }
 
-ROSE_STATIC std::optional<std::string> ui_but_event_property_operator_string(const rContext *C, uiBut *but) {
-	return std::nullopt;
+ROSE_STATIC char *ui_but_event_property_operator_string(const rContext *C, uiBut *but) {
+	return NULL;
 }
 
 ROSE_STATIC void ui_menu_block_set_keymaps(const rContext *C, uiBlock *block) {
@@ -559,9 +547,6 @@ ROSE_STATIC void ui_menu_block_set_keymaps(const rContext *C, uiBlock *block) {
 
 	/* only do it before bounding */
 	if (block->rect.xmin != block->rect.xmax) {
-		return;
-	}
-	if (block->name == "splash") {
 		return;
 	}
 
@@ -581,11 +566,14 @@ ROSE_STATIC void ui_menu_block_set_keymaps(const rContext *C, uiBlock *block) {
 			continue;
 		}
 
-		if (const std::optional<std::string> str = ui_but_event_operator_string(C, but)) {
-			UI_but_add_shortcut(but, str->c_str(), false);
+		char *shortcut = NULL;
+		if ((shortcut = ui_but_event_operator_string(C, but))) {
+			UI_but_add_shortcut(but, shortcut, false);
+			MEM_freeN(shortcut);
 		}
-		else if (const std::optional<std::string> str = ui_but_event_property_operator_string(C, but)) {
-			UI_but_add_shortcut(but, str->c_str(), false);
+		else if ((shortcut = ui_but_event_property_operator_string(C, but))) {
+			UI_but_add_shortcut(but, shortcut, false);
+			MEM_freeN(shortcut);
 		}
 	}
 }
@@ -888,6 +876,32 @@ bool ui_but_string_set(rContext *C, uiBut *but, const char *str) {
 	return false;
 }
 
+static int ui_but_is_pushed_ex(uiBut *but, double *value) {
+	int is_push = 0;
+
+	switch (but->type) {
+		case UI_BTYPE_BUT:
+			is_push = -1;
+			break;
+		default:
+			is_push = -1;
+			break;
+	}
+
+	return is_push;
+}
+
+static void ui_but_update_select_flag(uiBut *but, double *value) {
+	switch (ui_but_is_pushed_ex(but, value)) {
+		case true:
+			but->flag |= UI_SELECT;
+			break;
+		case false:
+			but->flag &= ~UI_SELECT;
+			break;
+	}
+}
+
 /* avoid unneeded calls to ui_but_value_get */
 #define UI_BUT_VALUE_UNSET DBL_MAX
 #define UI_GET_BUT_VALUE_INIT(_but, _value) \
@@ -975,6 +989,8 @@ void ui_but_value_set(uiBut *but, double value) {
 			}
 		}
 	}
+
+	ui_but_update_select_flag(but, &value);
 }
 
 void ui_but_value_get(uiBut *but, double *r_value) {
@@ -1034,6 +1050,8 @@ PropertyScaleType ui_but_scale_type(const uiBut *but) {
 
 void ui_but_update(uiBut *but, bool validate) {
 	double value = UI_BUT_VALUE_UNSET;
+
+	ui_but_update_select_flag(but, &value);
 
 	switch (but->type) {
 		case UI_BTYPE_SCROLL: {
@@ -1101,6 +1119,24 @@ void ui_but_update(uiBut *but, bool validate) {
 	if (ui_but_is_editing(but)) {
 		LIB_strcpy(but->drawstr, sizeof(but->drawstr), "");
 	}
+}
+
+uiBut *ui_but_next_editable(uiBut *but) {
+	for (uiBut *itr = but->next; itr; itr = itr->next) {
+		if (ui_but_is_editable(itr)) {
+			return itr;
+		}
+	}
+	return NULL;
+}
+
+uiBut *ui_but_prev_editable(uiBut *but) {
+	for (uiBut *itr = but->prev; itr; itr = itr->prev) {
+		if (ui_but_is_editable(itr)) {
+			return itr;
+		}
+	}
+	return NULL;
 }
 
 /** \} */
@@ -1316,7 +1352,7 @@ void UI_block_end_ex(rContext *C, uiBlock *block, const int xy[2], int r_xy[2]) 
 			/* fallback */
 		case BLOCK_BOUNDS_POPUP_MOUSE:
 		case BLOCK_BOUNDS_POPUP_MENU:
-			ui_block_bounds_calc_popup(window, block, static_cast<eBlockBoundsCalc>(block->bounds_type), xy, r_xy);
+			ui_block_bounds_calc_popup(window, block, block->bounds_type, xy, r_xy);
 			break;
 	}
 
@@ -1345,7 +1381,6 @@ void UI_block_draw(const rContext *C, uiBlock *block) {
 
 	GPU_matrix_push_projection();
 	GPU_matrix_push();
-	GPU_matrix_identity_set();
 
 	ED_region_pixelspace(region);
 
@@ -1359,6 +1394,11 @@ void UI_block_draw(const rContext *C, uiBlock *block) {
 		ui_draw_menu_back(style, block, &rect);
 	}
 
+	if (block->panel) {
+		printf("Region [xmin : %d, xmax : %d, ymin : %d, ymax : %d]\n", region->winrct.xmin, region->winrct.xmax, region->winrct.ymin, region->winrct.ymax);
+		printf("Block \"%s\" [xmin : %d, xmax : %d, ymin : %d, ymax : %d]\n", block->name, rect.xmin, rect.xmax, rect.ymin, rect.ymax);
+	}
+
 	RFT_batch_draw_begin();
 	widgetbase_draw_cache_begin();
 
@@ -1369,6 +1409,10 @@ void UI_block_draw(const rContext *C, uiBlock *block) {
 		// if (rect.xmax < 0 || region->sizey - rect.ymax < 0 || width < rect.xmin || height < region->sizey - rect.ymin) {
 		// 	continue;
 		// }
+
+		if (block->panel) {
+			printf("\tBut \"%s\" [xmin : %d, xmax : %d, ymin : %d, ymax : %d]\n", but->str, rect.xmin, rect.xmax, rect.ymin, rect.ymax);
+		}
 
 		if (rect.xmin < rect.xmax && rect.ymin < rect.ymax) {
 			ui_draw_but(C, region, style, but, &rect);

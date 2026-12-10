@@ -23,7 +23,7 @@ set(INC_SYS
 set(SRC
 	interface_intern.h
 	
-	interface.cc
+	interface.c
 	interface_button.c
 	interface_drag.c
 	interface_draw.c

@@ -199,6 +199,14 @@ void UI_layout_unit_y_set(uiLayout *layout, float unit) {
 	layout->units[1] = unit;
 }
 
+float UI_layout_unit_x_get(const uiLayout *layout) {
+	return layout->units[0];
+}
+
+float UI_layout_unit_y_get(const uiLayout *layout) {
+	return layout->units[1];
+}
+
 void UI_layout_fit(uiLayout *layout, float x, float y) {
 	layout->w = x;
 	layout->h = y;

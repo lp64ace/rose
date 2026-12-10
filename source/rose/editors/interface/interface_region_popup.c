@@ -342,6 +342,10 @@ static uiBlock *popup_block_func(rContext *C, uiPopupBlockHandle *handle, void *
 			pup->block->handle = NULL;
 		}
 
+		if (UI_layout_unit_x_get(pup->layout) != 0.0f) {
+			minwidth = UI_layout_unit_x_get(pup->layout) * UI_UNIT_X;
+		}
+
 		pup->layout = NULL;
 	}
 
@@ -605,7 +609,9 @@ ROSE_STATIC uiBlock *ui_popup_block_refresh(rContext *C, uiPopupBlockHandle *han
 	}
 
 	if (but) {
+		block->aspect = but->block->aspect;
 		ui_popup_block_position(window, butregion, but, block);
+		handle->direction = block->direction;
 	}
 
 	 /* Add an offset to draw the popover arrow. */

@@ -25,11 +25,6 @@
 
 #include "WM_api.h"
 
-#include "file.h"
-#include "filelist/filelist.h"
-
-#include <stdio.h>
-
 /* -------------------------------------------------------------------- */
 /** \name SpaceFile SpaceType Methods
  * \{ */
@@ -84,52 +79,15 @@ ROSE_INLINE SpaceLink *file_create(const ScrArea *area) {
 }
 
 ROSE_INLINE void file_free(SpaceLink *link) {
-	SpaceFile *sfile = (SpaceFile *)link;
-
-	if (sfile->files) {
-		filelist_free(sfile->files);
-		sfile->files = NULL;
-	}
-
-	ED_folder_history_list_free(sfile);
 }
 
 ROSE_INLINE void file_init(WindowManager *wm, ScrArea *area) {
-	SpaceFile *sfile = (SpaceFile *)area->spacedata.first;
-	FileSelectParams *params = ED_fileselect_ensure_active_params(sfile);
-
-	if (!sfile->files) {
-		sfile->files = filelist_new(params->type);
-	}
-
-	filelist_setdir(sfile->files, params->dir);
-	filelist_settype(sfile->files, params->type);
 }
 
 ROSE_INLINE void file_refresh(const rContext *C, ScrArea *area) {
-	SpaceFile *sfile = CTX_wm_space_file(C);
-	FileSelectParams *params = ED_fileselect_get_active_params(sfile);
-
-	filelist_setdir(sfile->files, params->dir);
-	filelist_settype(sfile->files, params->type);
-
-	if (filelist_needs_reading(sfile->files)) {
-		if (!filelist_pending(sfile->files)) {
-			filelist_readjob_start(sfile->files, C);
-		}
-	}
 }
 
 ROSE_INLINE void file_exit(WindowManager *wm, ScrArea *area) {
-	SpaceFile *sfile = (SpaceFile *)area->spacedata.first;
-
-	/** Clear the file list so that the next time we refresh it! */
-	if (sfile->files) {
-		filelist_free(sfile->files);
-		sfile->files = NULL;
-	}
-
-	MEM_SAFE_FREE(sfile->params);
 }
 
 /** \} */
@@ -144,204 +102,17 @@ ROSE_INLINE void file_exit(WindowManager *wm, ScrArea *area) {
 /** \name File Execute Region Methods
  * \{ */
 
-ROSE_INLINE void file_execution_region_init(WindowManager *wm, ARegion *region) {
-	wmKeyMap *keymap;
-
-	ED_region_panels_init(wm, region);
-	region->v2d.keepzoom |= V2D_LOCKZOOM_X | V2D_LOCKZOOM_Y;
-
-	/* own keymap */
-	keymap = WM_keymap_ensure(wm->runtime->defaultconf, "File Browser", SPACE_FILE, RGN_TYPE_WINDOW);
-	// WM_event_add_keymap_handler_v2d_mask(&region->handlers, keymap);
-}
-
-static void file_panel_execution_cancel_button(uiLayout *layout) {
-	uiLayout *row = UI_layout_row(layout, false);
-
-	uiBlock *block;
-	if ((block = UI_layout_block(row))) {
-		UI_layout_scale_x_set(row, 0.8f);
-
-		wmOperatorType *ot = WM_operatortype_find("FILE_OT_cancel", false);
-
-		uiBut *but = uiDefBut(block, BUTTP1(UI_BTYPE_BUT), "Cancel", 0, 0, 5 * UI_UNIT_X, UI_UNIT_Y, NULL, 0, 0);
-		UI_but_op_set(but, ot);
-	}
-}
-
-static void file_panel_execution_execute_button(uiLayout *layout, const char *name) {
-	uiLayout *row = UI_layout_row(layout, false);
-
-	uiBlock *block;
-	if ((block = UI_layout_block(row))) {
-		UI_layout_scale_x_set(row, 0.8f);
-
-		wmOperatorType *ot = WM_operatortype_find("FILE_OT_execute", false);
-
-		uiBut *but = uiDefBut(block, BUTTP1(UI_BTYPE_BUT), name, 0, 0, 5 * UI_UNIT_X, UI_UNIT_Y, NULL, 0, 0);
-		UI_but_op_set(but, ot);
-	}
-}
-
-ROSE_INLINE void file_panel_execution_buttons_draw(const rContext *C, Panel *panel) {
-	Screen *screen = CTX_wm_screen(C);
-	ScrArea *area = CTX_wm_area(C);
-	ARegion *region = CTX_wm_region(C);
-
-	SpaceFile *file = CTX_wm_space_file(C);
-	FileSelectParams *params = ED_fileselect_get_active_params(file);
-	PointerRNA ptr = RNA_pointer_create_discrete(&screen->id, &RNA_FileSelectParams, params);
-
-	uiBut *but;
-	uiBlock *block;
-	if ((block = UI_layout_block(panel->layout))) {
-		uiLayout *flow = UI_layout_grid(panel->layout, 0, false, false);
-
-		uiLayout *subrow;
-		if ((subrow = UI_layout_row(flow, 0))) {
-			uiLayout *subsubrow;
-
-			// but = uiDefBut_RNA(block, UI_BTYPE_EDIT, "", 0, 0, 0, UI_UNIT_Y, &ptr, "filename", -1, UI_BUT_TEXT_LEFT);
-
-			if ((subsubrow = UI_layout_row(subrow, 0))) {
-				file_panel_execution_execute_button(subsubrow, params->title);
-				file_panel_execution_cancel_button(subsubrow);
-			}
-		}
-	}
-}
-
-void file_execute_region_panels_register(ARegionType *art) {
-	PanelType *pt = MEM_callocN(sizeof(PanelType), "SpaceType::File::PanelType::Execute");
-	LIB_strcpy(pt->idname, ARRAY_SIZE(pt->idname), "FILE_PT_execution_buttons");
-	LIB_strcpy(pt->label, ARRAY_SIZE(pt->label), "Execute Buttons");
-	pt->flag = PANEL_TYPE_NO_HEADER;
-	pt->draw = file_panel_execution_buttons_draw;
-	LIB_addtail(&art->paneltypes, pt);
-}
-
 /** \} */
 
 /* -------------------------------------------------------------------- */
 /** \name File UI Region Methods
  * \{ */
 
-ROSE_INLINE void file_ui_region_init(WindowManager *wm, ARegion *region) {
-	ED_region_panels_init(wm, region);
-}
-
-ROSE_INLINE void file_panel_ui_file_select_path_draw(const rContext *C, Panel *panel) {
-	Screen *screen = CTX_wm_screen(C);
-	ScrArea *area = CTX_wm_area(C);
-	ARegion *region = CTX_wm_region(C);
-
-	SpaceFile *sfile = CTX_wm_space_file(C);
-	FileSelectParams *params = ED_fileselect_get_active_params(sfile);
-	PointerRNA ptr = RNA_pointer_create_discrete(&screen->id, &RNA_FileSelectParams, params);
-
-	uiBut *but;
-	uiBlock *block;
-	if ((block = UI_layout_block(panel->layout))) {
-		uiLayout *flow = UI_layout_grid(panel->layout, 0, false, false);
-
-		uiLayout *subrow;
-		if ((subrow = UI_layout_row(flow, BORDERPADDING))) {
-			uiLayout *subsubrow;
-
-			if ((subsubrow = UI_layout_row(subrow, BORDERPADDING))) {
-				wmOperatorType *prev = WM_operatortype_find("FILE_OT_previous", false);
-				wmOperatorType *next = WM_operatortype_find("FILE_OT_next", false);
-				wmOperatorType *parent = WM_operatortype_find("FILE_OT_parent", false);
-				wmOperatorType *refresh = WM_operatortype_find("FILE_OT_refresh", false);
-
-				uiBut *but;
-				but = uiDefIconBut(block, BUTTP1(UI_BTYPE_BUT), ICON_BACK, 0, 0, UI_UNIT_X, UI_UNIT_Y, NULL, 0, 0);
-				UI_but_op_set(but, prev);
-				but = uiDefIconBut(block, BUTTP1(UI_BTYPE_BUT), ICON_FORWARD, 0, 0, UI_UNIT_X, UI_UNIT_Y, NULL, 0, 0);
-				UI_but_op_set(but, next);
-				but = uiDefIconBut(block, BUTTP1(UI_BTYPE_BUT), ICON_FILE_REFRESH, 0, 0, UI_UNIT_X, UI_UNIT_Y, NULL, 0, 0);
-				UI_but_op_set(but, refresh);
-				but = uiDefIconBut(block, BUTTP1(UI_BTYPE_BUT), ICON_FILE_PARENT, 0, 0, UI_UNIT_X, UI_UNIT_Y, NULL, 0, 0);
-				UI_but_op_set(but, parent);
-			}
-
-			UI_block_layout_set_current(block, subrow);
-
-			// but = uiDefBut_RNA(block, UI_BTYPE_EDIT, "", 0, 0, 0, UI_UNIT_Y, &ptr, "directory", -1, UI_BUT_TEXT_LEFT);
-			// UI_but_func_set(but, file_directory_enter_handle, NULL, NULL);
-		}
-	}
-}
-
-void file_ui_region_panels_register(ARegionType *art) {
-	PanelType *pt = MEM_callocN(sizeof(PanelType), "SpaceType::File::PanelType::UI");
-	LIB_strcpy(pt->idname, ARRAY_SIZE(pt->idname), "FILEBROWSER_PT_directory_path");
-	LIB_strcpy(pt->label, ARRAY_SIZE(pt->idname), "Directory Path");
-	pt->flag = PANEL_TYPE_NO_HEADER;
-	pt->draw = file_panel_ui_file_select_path_draw;
-	LIB_addtail(&art->paneltypes, pt);
-}
-
 /** \} */
 
 /* -------------------------------------------------------------------- */
 /** \name File Main Region Methods
  * \{ */
-
-ROSE_INLINE void file_main_region_init(WindowManager *wm, ARegion *region) {
-	wmKeyMap *keymap;
-
-	if ((keymap = WM_keymap_ensure(wm->runtime->defaultconf, "File Browser", SPACE_FILE, RGN_TYPE_WINDOW)) != NULL) {
-		WM_event_add_keymap_handler(&region->handlers, keymap);
-	}
-
-	UI_view2d_region_reinit(&region->v2d, V2D_COMMONVIEW_LIST, region->sizex, region->sizey);
-}
-
-bool file_main_region_needs_refresh_before_draw(SpaceFile *sfile) {
-	/* Needed, because filelist is not initialized on loading */
-	if (!sfile->files || filelist_needs_reading(sfile->files)) {
-		return true;
-	}
-
-	return false;
-}
-
-void file_main_region_file_list_draw(rContext *C, ARegion *region) {
-	Screen *screen = CTX_wm_screen(C);
-	ScrArea *area = CTX_wm_area(C);
-
-	View2D *v2d = &region->v2d;
-
-	SpaceFile *sfile = CTX_wm_space_file(C);
-	FileSelectParams *params = ED_fileselect_get_active_params(sfile);
-	FileList *files = sfile->files;
-
-	if (file_main_region_needs_refresh_before_draw(sfile)) {
-		file_refresh(C, NULL);
-	}
-
-	/* v2d has initialized flag, so this call will only set the mask correct */
-	UI_view2d_region_reinit(v2d, V2D_COMMONVIEW_LIST, region->sizex, region->sizey);
-
-	size_t numfiles = filelist_files_ensure(files);
-
-	UI_view2d_view_ortho(v2d);
-
-	uiBlock *block;
-	if ((block = UI_block_begin(C, region, "FILEBROWSER_PT_file_list", UI_EMBOSS_EMBOSS))) {
-		uiLayout *root = UI_block_layout(block, UI_LAYOUT_VERTICAL, ITEM_LAYOUT_ROOT, region->v2d.cur.xmin, -region->v2d.cur.ymax, region->sizex, 0);
-		uiLayout *col = UI_layout_col(root, 0);
-
-		UI_block_end(C, block);
-
-		UI_view2d_tot_rect_set(v2d, LIB_rctf_size_x(&block->rect), LIB_rctf_size_y(&block->rect));
-	}
-
-	ED_region_pixelspace(region);
-
-	UI_view2d_scrollers_draw(v2d, &v2d->mask);
-}
 
 /** \} */
 
@@ -355,17 +126,15 @@ void ED_spacetype_file() {
 	st->free = file_free;
 	st->init = file_init;
 	st->exit = file_exit;
-	st->keymap = file_keymap;
 	st->keymapflag = ED_KEYMAP_UI;
-	st->operatortypes = file_operatortypes;
 
 	// Main
 	{
 		ARegionType *art = MEM_callocN(sizeof(ARegionType), "File::ARegionType::Main");
 		LIB_addtail(&st->regiontypes, art);
 		art->regionid = RGN_TYPE_WINDOW;
-		art->draw = file_main_region_file_list_draw;
-		art->init = file_main_region_init;
+		art->draw = ED_region_default_draw;
+		art->init = ED_region_default_init;
 		art->exit = ED_region_default_exit;
 		art->keymapflag = ED_KEYMAP_UI | ED_KEYMAP_VIEW2D;
 	}
@@ -374,9 +143,9 @@ void ED_spacetype_file() {
 		ARegionType *art = MEM_callocN(sizeof(ARegionType), "File::ARegionType::Header");
 		LIB_addtail(&st->regiontypes, art);
 		art->regionid = RGN_TYPE_HEADER;
-		art->draw = ED_region_default_draw;
-		art->init = ED_region_default_init;
-		art->exit = ED_region_default_exit;
+		art->draw = ED_region_header_draw;
+		art->init = ED_region_header_init;
+		art->exit = ED_region_header_exit;
 		art->keymapflag = ED_KEYMAP_UI;
 	}
 	// Execute
@@ -385,10 +154,9 @@ void ED_spacetype_file() {
 		LIB_addtail(&st->regiontypes, art);
 		art->regionid = RGN_TYPE_EXECUTE;
 		art->draw = ED_region_default_draw;
-		art->init = file_execution_region_init;
+		art->init = ED_region_default_init;
 		art->exit = ED_region_default_exit;
 		art->keymapflag = ED_KEYMAP_UI;
-		file_execute_region_panels_register(art);
 	}
 	// UI
 	{
@@ -396,10 +164,9 @@ void ED_spacetype_file() {
 		LIB_addtail(&st->regiontypes, art);
 		art->regionid = RGN_TYPE_UI;
 		art->draw = ED_region_default_draw;
-		art->init = file_ui_region_init;
+		art->init = ED_region_default_init;
 		art->exit = ED_region_default_exit;
 		art->keymapflag = ED_KEYMAP_UI;
-		file_ui_region_panels_register(art);
 	}
 	// Tools
 	{

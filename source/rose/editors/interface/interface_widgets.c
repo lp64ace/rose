@@ -1018,7 +1018,7 @@ static void widgetbase_draw_color(WidgetBase *wtb, const uiWidgetColors *wcol, f
 /** \name Text/Icon Drawing
  * \{ */
 
-#define UI_TEXT_CLIP_MARGIN (0.25f * WIDGET_UNIT)
+#define UI_TEXT_CLIP_MARGIN (0.25f * WIDGET_UNIT / but->block->aspect)
 #define PREVIEW_PAD (0.15f * UI_UNIT_X)
 
 static float widget_alpha_factor(const uiWidgetStateInfo *state) {
@@ -1835,9 +1835,7 @@ static void widget_state(WidgetType *wt, const uiWidgetStateInfo *state, int emb
 
 		copy_v3_v3_uchar(wt->colors.text, wt->colors.text_selected);
 
-		if (state->flag & UI_SELECT) {
-			SWAP(short, wt->colors.shadetop, wt->colors.shadedown);
-		}
+		SWAP(short, wt->colors.shadetop, wt->colors.shadedown);
 	}
 	else {
 		if (state->flag & UI_ACTIVE_DEFAULT) {
@@ -1851,8 +1849,8 @@ static void widget_state(WidgetType *wt, const uiWidgetStateInfo *state, int emb
 		/* Add "hover" highlight. Ideally this could apply in all cases,
 		 * even if UI_SELECT. But currently this causes some flickering
 		 * as buttons can be created and updated without respect to mouse
-		 * position and so can draw without UI_ACTIVE set.  See D6503. */
-		if (state->flag & UI_ACTIVE) {
+		 * position and so can draw without UI_HOVER set.  See D6503. */
+		if (state->flag & UI_HOVER) {
 			widget_active_color(&wt->colors);
 		}
 	}
@@ -2068,6 +2066,19 @@ static void ui_draw_separator(const uiWidgetColors *wcol, uiBut *but, const rcti
 /** \} */
 
 /* -------------------------------------------------------------------- */
+/** \name Widget Emboss Helper
+ *
+ * Emboss is an (optional) shadow shown under the bottom edge of buttons. For
+ * vertically-aligned stacks of buttons it should only be shown under the bottom one.
+ * \{ */
+
+static bool draw_emboss(const uiBut *but) {
+	return true;
+}
+
+/** \} */
+
+/* -------------------------------------------------------------------- */
 /** \name Button Draw Callbacks
  * \{ */
 
@@ -2176,7 +2187,7 @@ static void widget_numbut(uiWidgetColors *wcol, rcti *rect, int state, int round
 	widget_numbut_draw(wcol, rect, zoom, state, roundboxalign, false);
 }
 
-static void widget_menubut(uiWidgetColors *wcol, rcti *rect, int UNUSED(state), int roundboxalign, const float zoom) {
+static void widget_menubut(uiWidgetColors *wcol, rcti *rect, const uiWidgetStateInfo *state, int roundboxalign, const float zoom) {
 	WidgetBase wtb;
 	widget_init(&wtb);
 
@@ -2479,6 +2490,23 @@ static void widget_but(uiWidgetColors *wcol, rcti *rect, const uiWidgetStateInfo
 	widgetbase_draw(&wtb, wcol);
 }
 
+static void widget_roundbut_exec(uiBut *but, uiWidgetColors *wcol, rcti *rect, const uiWidgetStateInfo *state, int roundboxalign, const float zoom) {
+	WidgetBase wtb;
+	widget_init(&wtb);
+
+	if (state->has_hold_action) {
+		/* Show that keeping pressed performs another action (typically a menu). */
+		shape_preset_init_hold_action(&wtb.tria1, rect, 0.75f, 'r');
+	}
+
+	const float rad = widget_radius_from_zoom(zoom, wcol);
+
+	/* half rounded */
+	round_box_edges(&wtb, roundboxalign, rect, rad);
+	wtb.draw_emboss = draw_emboss(but);
+	widgetbase_draw(&wtb, wcol);
+}
+
 /* labels use Editor theme colors for text */
 static void widget_state_label(WidgetType *wt, const uiWidgetStateInfo *state, int emboss) {
 	if (state->flag & UI_LIST_ITEM) {
@@ -2524,6 +2552,10 @@ static WidgetType *widget_type(WidgetTypeEnum type) {
 		case UI_WTYPE_LABEL:
 			wt.draw = NULL;
 			wt.state = widget_state_label;
+			break;
+		case UI_WTYPE_EXEC:
+			wt.wcol_theme = &theme->tui.wcol_pulldown;
+			wt.custom = widget_roundbut_exec;
 			break;
 		case UI_WTYPE_MENU_ITEM:
 			wt.wcol_theme = &theme->tui.wcol_menu_item;
@@ -2654,6 +2686,9 @@ void ui_draw_but(const rContext *C, ARegion *region, const uiStyle *style, uiBut
 			} break;
 			case UI_BTYPE_PULLDOWN: {
 				wt = widget_type(UI_WTYPE_PULLDOWN);
+			} break;
+			case UI_BTYPE_BUT: {
+				wt = widget_type(UI_WTYPE_EXEC);
 			} break;
 		}
 	}

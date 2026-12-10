@@ -121,6 +121,11 @@ const struct uiStyle *UI_style_get();
 /** \name UI Popup
  * \{ */
 
+/* menu scrolling */
+#define UI_MENU_SCROLL_ARROW (12 * PIXELSIZE)
+#define UI_MENU_SCROLL_MOUSE (UI_MENU_SCROLL_ARROW + 2 * PIXELSIZE)
+#define UI_MENU_SCROLL_PAD (4 * PIXELSIZE)
+
 typedef struct uiBlock *(*uiBlockHandleCreateFunc)(struct rContext *C, struct uiPopupBlockHandle *handle, void *arg);
 
 typedef struct uiPopupBlockCreate {
@@ -233,6 +238,9 @@ bool ui_but_menu_draw_as_popover(const struct uiBut *but);
 void ui_but_value_set(struct uiBut *but, double value);
 void ui_but_value_get(struct uiBut *but, double *r_value);
 void ui_but_update(struct uiBut *but, bool validate);
+
+struct uiBut *ui_but_next_editable(struct uiBut *but);
+struct uiBut *ui_but_prev_editable(struct uiBut *but);
 
 PropertyScaleType ui_but_scale_type(const struct uiBut *but);
 

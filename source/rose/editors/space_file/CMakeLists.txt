@@ -22,12 +22,7 @@ set(INC_SYS
 # Define Source Files
 
 set(SRC
-	filelist/filelist.c
-	filelist/filelist.h
-
-	file.c
-	file.h
-	file_ops.c
+	filesel.cc
 	space_file.c
 	
 )

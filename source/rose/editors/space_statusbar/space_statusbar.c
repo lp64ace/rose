@@ -34,8 +34,6 @@ ROSE_INLINE SpaceLink *statusbar_create(const ScrArea *area) {
 		LIB_addtail(&statusbar->regionbase, region);
 		region->regiontype = RGN_TYPE_HEADER;
 		region->alignment = RGN_ALIGN_BOTTOM;
-
-		region->flag |= RGN_FLAG_ALWAYS_REDRAW;
 	}
 	statusbar->spacetype = SPACE_STATUSBAR;
 

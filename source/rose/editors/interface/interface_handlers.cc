@@ -17,6 +17,7 @@
 #include "LIB_ghash.h"
 #include "LIB_listbase.h"
 #include "LIB_math_base.h"
+#include "LIB_math_vector.h"
 #include "LIB_rect.h"
 #include "LIB_string.h"
 #include "LIB_string_utf.h"
@@ -54,7 +55,6 @@ enum eButtonActivateType {
 enum eHandleButtonState {
 	BUTTON_STATE_INIT,
 	BUTTON_STATE_HIGHLIGHT,
-	BUTTON_STATE_WAIT_FLASH,
 	BUTTON_STATE_WAIT_RELEASE,
 	BUTTON_STATE_WAIT_KEY_EVENT,
 	BUTTON_STATE_NUM_EDITING,
@@ -63,6 +63,13 @@ enum eHandleButtonState {
 	BUTTON_STATE_MENU_OPEN,
 	BUTTON_STATE_WAIT_DRAG,
 	BUTTON_STATE_EXIT,
+};
+
+enum MenuScrollType {
+	MENU_SCROLL_UP,
+	MENU_SCROLL_DOWN,
+	MENU_SCROLL_TOP,
+	MENU_SCROLL_BOTTOM,
 };
 
 /**
@@ -89,29 +96,50 @@ struct uiHandleButtonData {
 	struct ScrArea *area;
 	struct ARegion *region;
 
-	TextEdit text_edit;
-
-	float value;
+	bool interactive;
 
 	eHandleButtonState state;
-	int selini;
+
 	int retval;
+
+	bool cancel;
+	bool escapecancel;
+	bool applied;
+	bool applied_interactive;
+
+	float value;
+	float origvalue;
+	float startvalue;
+	float vec[3];
+	float origvec[3];
+
+	/**
+	 * Behave as if #UI_DISABLED is set (without drawing grayed out).
+	 * Needed so non-interactive labels can be activated for the purpose of showing tool-tips,
+	 * without them blocking interaction with nodes, see: #97386.
+	 */
+	bool disable_force;
+
+	/* auto open */
+	bool used_mouse;
+
+	bool is_semi_modal;
 
 	float dragstartx;
 	float dragstarty;
 	float draglastx;
 	float draglasty;
-
 	bool dragchange;
-	bool is_semi_modal;
-	bool used_mouse;
-	bool cancel;
-	bool escapecancel;
-	bool disable_force;
 	bool draglock;
+	int dragsel;
+
+	struct uiPopupBlockHandle *menu;
+
+	int selini;
+
+	TextEdit text_edit;
 
 	struct uiUndoStack_Text *undo_stack;
-	struct uiPopupBlockHandle *menu;
 
 	/* post activate */
 	eButtonActivateType post_type;
@@ -122,6 +150,8 @@ ROSE_STATIC void ui_handle_button_activate(rContext *C, ARegion *region, uiBut *
 ROSE_STATIC void button_activate_init(rContext *C, ARegion *region, uiBut *but, eButtonActivateType type);
 ROSE_STATIC void button_activate_exit(rContext *C, uiBut *but, uiHandleButtonData *data, const bool mousemove, const bool onfree);
 ROSE_STATIC void button_activate_state(rContext *C, uiBut *but, eHandleButtonState state);
+
+ROSE_STATIC void ui_apply_but(rContext *C, uiBlock *block, uiBut *but, uiHandleButtonData *data, const bool interactive);
 
 void ui_but_execute_begin(rContext *C, ARegion *region, uiBut *but, void **active_back) {
 	ROSE_assert(region != NULL);
@@ -137,7 +167,7 @@ void ui_but_execute_begin(rContext *C, ARegion *region, uiBut *but, void **activ
 }
 
 void ui_but_execute_end(rContext *C, ARegion *region, uiBut *but, void *active_back) {
-	// ui_apply_but(C, but->block, but, but->active, true);
+	ui_apply_but(C, but->block, but, but->active, true);
 
 	if ((but->flag & UI_DRAG_MULTI) == 0) {
 		// ui_apply_but_autokey(C, but);
@@ -156,9 +186,7 @@ void ui_but_execute_end(rContext *C, ARegion *region, uiBut *but, void *active_b
 typedef struct uiAfterFunc {
 	struct uiAfterFunc *prev, *next;
 
-	uiButHandleFunc handle_func;
-	void *arg1;
-	void *arg2;
+	int retval;
 
 	wmOperatorType *op_type;
 	PointerRNA *op_ptr;
@@ -219,10 +247,115 @@ ROSE_INLINE void ui_apply_but_funcs_after(rContext *C) {
 		if (after.rna_pointer.data) {
 			RNA_property_update(C, &after.rna_pointer, after.rna_property);
 		}
+	}
+}
 
-		if (after.handle_func) {
-			after.handle_func(C, NULL, after.arg1, after.arg2);
+/**
+ * Check if a #uiAfterFunc is needed for this button.
+ */
+static bool ui_afterfunc_check(const uiBlock *block, const uiBut *but) {
+	return (but->op_type || but->rna_property);
+}
+
+/**
+ * These functions are postponed and only executed after all other
+ * handling is done, i.e. menus are closed, in order to avoid conflicts
+ * with these functions removing the buttons we are working with.
+ */
+static void ui_apply_but_func(rContext *C, uiBut *but) {
+	uiBlock *block = but->block;
+	if (!ui_afterfunc_check(block, but)) {
+		return;
+	}
+
+	uiAfterFunc *after = ui_afterfunc_new();
+
+	after->retval = but->retval;
+
+	if (true) {
+		after->op_type = but->op_type;
+		after->op_ctx = but->op_context;
+		after->op_ptr = but->op_pointer;
+
+		but->op_type = NULL;
+		but->op_context = OP_INVOKE_DEFAULT;
+		but->op_pointer = NULL;
+	}
+
+	after->rna_pointer = but->rna_pointer;
+	after->rna_property = but->rna_property;
+}
+
+/** \} */
+
+/* -------------------------------------------------------------------- */
+/** \name Button Apply
+ * \{ */
+
+ROSE_INLINE void ui_apply_but_BUT(rContext *C, uiBut *but, uiHandleButtonData *data) {
+	ui_apply_but_func(C, but);
+
+	data->retval = but->retval;
+	data->applied = true;
+}
+
+ROSE_INLINE void ui_apply_but_BLOCK(rContext *C, uiBut *but, uiHandleButtonData *data) {
+	if (but->type == UI_BTYPE_MENU) {
+		ui_but_value_set(but, data->value);
+	}
+
+	ui_but_update(but, true);
+	ui_apply_but_func(C, but);
+	data->retval = but->retval;
+	data->applied = true;
+}
+
+ROSE_STATIC void ui_apply_but(rContext *C, uiBlock *block, uiBut *but, uiHandleButtonData *data, const bool interactive) {
+	const int type = but->type;
+
+	data->retval = 0;
+
+	if (data->cancel) {
+		if (!data->applied) {
+			return;
 		}
+
+		if (data->text_edit.edit_string) {
+			MEM_freeN(data->text_edit.edit_string);
+		}
+
+		data->text_edit.edit_string = data->text_edit.original_string;
+		data->text_edit.original_string = NULL;
+		data->value = data->origvalue;
+		copy_v3_v3(data->vec, data->origvec);
+	}
+	else {
+		if (interactive) {
+			data->applied_interactive = true;
+		}
+		else if (data->applied_interactive) {
+			return;
+		}
+	}
+
+	/* ensures we are writing actual values */
+	char *editstr = but->editstr;
+	float *editval = but->editval;
+	float *editvec = but->editvec;
+
+	switch (type) {
+		case UI_BTYPE_BUT: {
+			ui_apply_but_BUT(C, but, data);
+		} break;
+		case UI_BTYPE_MENU:
+		case UI_BTYPE_PULLDOWN: {
+			ui_apply_but_BLOCK(C, but, data);
+		} break;
+	}
+
+	if (data->cancel) {
+		data->origvalue = 0.0;
+		zero_v3(data->origvec);
 	}
 }
 
@@ -257,7 +390,7 @@ ROSE_STATIC int ui_do_but_BUT(rContext *C, uiBut *but, uiHandleButtonData *data,
 			return WM_UI_HANDLER_BREAK;
 		}
 		if (ELEM(event->type, EVT_PADENTER, EVT_RETKEY) && event->value == KM_PRESS) {
-			button_activate_state(C, but, BUTTON_STATE_WAIT_FLASH);
+			button_activate_state(C, but, BUTTON_STATE_EXIT);
 			return WM_UI_HANDLER_BREAK;
 		}
 	}
@@ -567,6 +700,8 @@ ROSE_STATIC void button_activate_state(rContext *C, uiBut *but, eHandleButtonSta
 	}
 
 	if (state == BUTTON_STATE_HIGHLIGHT) {
+		but->flag &= ~UI_SELECT;
+
 		// Handle auto open for menu buttons here!
 	}
 	else {
@@ -732,7 +867,7 @@ ROSE_STATIC void button_activate_init(rContext *C, ARegion *region, uiBut *but, 
 		button_activate_state(C, but, BUTTON_STATE_TEXT_EDITING);
 	}
 	else if (type == BUTTON_ACTIVATE_APPLY) {
-		button_activate_state(C, but, BUTTON_STATE_WAIT_FLASH);
+		button_activate_state(C, but, BUTTON_STATE_EXIT);
 	}
 }
 
@@ -747,7 +882,7 @@ ROSE_STATIC void button_activate_exit(rContext *C, uiBut *but, uiHandleButtonDat
 
 	/* apply the button action or value */
 	if (!onfree) {
-		// ui_apply_but(C, block, but, data, false);
+		ui_apply_but(C, block, but, data, false);
 	}
 
 	/* if this button is in a menu, this will set the button return
@@ -925,6 +1060,127 @@ ROSE_STATIC void foreach_semi_modal_but_as_active(rContext *C, ARegion *region, 
 /** \} */
 
 /* -------------------------------------------------------------------- */
+/** \name Menu Scroll
+ * \{ */
+
+static char ui_menu_scroll_test(uiBlock *block, int my) {
+	if (block->flag & (UI_BLOCK_CLIPTOP | UI_BLOCK_CLIPBOTTOM)) {
+		if (block->flag & UI_BLOCK_CLIPTOP) {
+			if (my > block->rect.ymax - UI_MENU_SCROLL_MOUSE) {
+				return 't';
+			}
+		}
+		if (block->flag & UI_BLOCK_CLIPBOTTOM) {
+			if (my < block->rect.ymin + UI_MENU_SCROLL_MOUSE) {
+				return 'b';
+			}
+		}
+	}
+	return 0;
+}
+
+static void ui_menu_scroll_apply_offset_y(ARegion *region, uiBlock *block, float dy) {
+	ROSE_assert(dy != 0.0f);
+
+	const int scroll_pad = ui_block_is_menu(block) ? UI_MENU_SCROLL_PAD : UI_UNIT_Y * 0.5f;
+
+	if (dy < 0.0f) {
+		/* Stop at top item, extra 0.5 UI_UNIT_Y makes it snap nicer. */
+		float ymax = -FLT_MAX;
+		LISTBASE_FOREACH(uiBut *, bt, &block->buttons) {
+			ymax = ROSE_MAX(ymax, bt->rect.ymax);
+		}
+		if (ymax + dy - UI_UNIT_Y * 0.5f < block->rect.ymax - scroll_pad) {
+			dy = block->rect.ymax - ymax - scroll_pad;
+		}
+	}
+	else {
+		/* Stop at bottom item, extra 0.5 UI_UNIT_Y makes it snap nicer. */
+		float ymin = FLT_MAX;
+		LISTBASE_FOREACH(uiBut *, bt, &block->buttons) {
+			ymin = ROSE_MIN(ymin, bt->rect.ymin);
+		}
+		if (ymin + dy + UI_UNIT_Y * 0.5f > block->rect.ymin + scroll_pad) {
+			dy = block->rect.ymin - ymin + scroll_pad;
+		}
+	}
+
+	/* remember scroll offset for refreshes */
+	// block->handle->scrolloffset += dy;
+	/* Apply popup scroll delta to layout panels too. */
+	// layout_panel_popup_scroll_apply(block->panel, dy);
+
+	/* apply scroll offset */
+	LISTBASE_FOREACH(uiBut *, bt, &block->buttons) {
+		bt->rect.ymin += dy;
+		bt->rect.ymax += dy;
+	}
+
+	ED_region_tag_redraw(region);
+}
+
+/** Scroll to activated button. */
+static bool ui_menu_scroll_to_but(ARegion *region, uiBlock *block, uiBut *but_target) {
+	float dy = 0.0;
+	if (block->flag & UI_BLOCK_CLIPTOP) {
+		if (but_target->rect.ymax > block->rect.ymax - UI_MENU_SCROLL_ARROW) {
+			dy = block->rect.ymax - but_target->rect.ymax - UI_MENU_SCROLL_ARROW;
+		}
+	}
+	if (block->flag & UI_BLOCK_CLIPBOTTOM) {
+		if (but_target->rect.ymin < block->rect.ymin + UI_MENU_SCROLL_ARROW) {
+			dy = block->rect.ymin - but_target->rect.ymin + UI_MENU_SCROLL_ARROW;
+		}
+	}
+	if (dy != 0.0f) {
+		ui_menu_scroll_apply_offset_y(region, block, dy);
+		return true;
+	}
+	return false;
+}
+
+/** Scroll to y location (in block space, see #window_to_block). */
+static bool ui_menu_scroll_to_y(ARegion *region, uiBlock *block, int y) {
+	const char test = ui_menu_scroll_test(block, y);
+	float dy = 0.0f;
+	if (test == 't') {
+		dy = -UI_UNIT_Y; /* scroll to the top */
+	}
+	else if (test == 'b') {
+		dy = UI_UNIT_Y; /* scroll to the bottom */
+	}
+	if (dy != 0.0f) {
+		ui_menu_scroll_apply_offset_y(region, block, dy);
+		return true;
+	}
+	return false;
+}
+
+static bool ui_menu_scroll_step(ARegion *region, uiBlock *block, const int scroll_dir) {
+	int my;
+	if (scroll_dir == 1) {
+		if ((block->flag & UI_BLOCK_CLIPTOP) == 0) {
+			return false;
+		}
+		my = block->rect.ymax + UI_UNIT_Y;
+	}
+	else if (scroll_dir == -1) {
+		if ((block->flag & UI_BLOCK_CLIPBOTTOM) == 0) {
+			return false;
+		}
+		my = block->rect.ymin - UI_UNIT_Y;
+	}
+	else {
+		ROSE_assert(0);
+		return false;
+	}
+
+	return ui_menu_scroll_to_y(region, block, my);
+}
+
+/** \} */
+
+/* -------------------------------------------------------------------- */
 /** \name UI Event Handlers
  * \{ */
 
@@ -976,6 +1232,38 @@ ROSE_STATIC int ui_handle_button_event(rContext *C, const wmEvent *evt, uiBut *b
 
 			/* handle button type specific events */
 			retval = ui_do_button(C, block, but, evt);
+		} break;
+		case BUTTON_STATE_WAIT_RELEASE: {
+			switch (evt->type) {
+				case WINDEACTIVATE: {
+					data->cancel = true;
+					button_activate_state(C, but, BUTTON_STATE_EXIT);
+				} break;
+				case MOUSEMOVE: {
+					/* deselect the button when moving the mouse away */
+					/* also de-activate for buttons that only show highlights */
+					if (ui_but_contains_px(but, region, evt->mouse_xy)) {
+						if (!(but->flag & UI_SELECT)) {
+							but->flag |= (UI_SELECT | UI_HOVER);
+							data->cancel = false;
+							ED_region_tag_redraw_no_rebuild(data->region);
+						}
+					}
+					else {
+						if (but->flag & UI_SELECT) {
+							but->flag &= ~(UI_SELECT | UI_HOVER);
+							data->cancel = true;
+							ED_region_tag_redraw_no_rebuild(data->region);
+						}
+					}
+				} break;
+				default: {
+					/* otherwise catch mouse release event */
+					ui_do_button(C, block, but, evt);
+				} break;
+			}
+
+			retval = WM_UI_HANDLER_BREAK;
 		} break;
 		case BUTTON_STATE_MENU_OPEN: {
 			/* check for exit because of mouse-over another button */
@@ -1410,10 +1698,10 @@ ROSE_STATIC int ui_handle_menu_event(rContext *C, const wmEvent *event, uiPopupB
 						if (!but) {
 							/* no item active, we make first active */
 							if (block->direction & UI_DIR_UP) {
-								but = (uiBut *)block->buttons.last;
+								but = ui_but_prev_editable((uiBut *)block->buttons.last);
 							}
 							else {
-								but = (uiBut *)block->buttons.first;
+								but = ui_but_next_editable((uiBut *) block->buttons.first);
 							}
 						}
 
@@ -1423,6 +1711,98 @@ ROSE_STATIC int ui_handle_menu_event(rContext *C, const wmEvent *event, uiPopupB
 					}
 
 					retval = WM_UI_HANDLER_BREAK;
+				} break;
+				case WHEELUPMOUSE:
+				case WHEELDOWNMOUSE: {
+					if (event->modifier) {
+						/* pass */
+					}
+					else if (!ui_block_is_menu(block)) {
+						const int scroll_dir = (event->type == WHEELUPMOUSE) ? 1 : -1;
+						if (ui_menu_scroll_step(region, block, scroll_dir)) {
+							if (but) {
+								but->active->cancel = true;
+								button_activate_exit(C, but, but->active, false, false);
+							}
+							WM_event_add_mouse_move(CTX_wm_window(C));
+						}
+						break;
+					}
+				}
+				case EVT_UPARROWKEY:
+				case EVT_DOWNARROWKEY:
+				case EVT_PAGEUPKEY:
+				case EVT_PAGEDOWNKEY:
+				case EVT_HOMEKEY:
+				case EVT_ENDKEY: {
+					/* Arrow-keys: only handle for block_loop blocks. */
+					if (event->modifier) {
+						/* pass */
+					}
+					else if (inside || (block->flag & UI_BLOCK_LOOP)) {
+						int type = event->type;
+						int value = event->value;
+
+						if (value == KM_PRESS) {
+							/* Determine scroll operation. */
+							MenuScrollType scrolltype;
+
+							if (ELEM(type, EVT_PAGEUPKEY, EVT_HOMEKEY)) {
+								scrolltype = MENU_SCROLL_TOP;
+							}
+							else if (ELEM(type, EVT_PAGEDOWNKEY, EVT_ENDKEY)) {
+								scrolltype = MENU_SCROLL_BOTTOM;
+							}
+							else if (ELEM(type, EVT_UPARROWKEY, WHEELUPMOUSE)) {
+								scrolltype = MENU_SCROLL_UP;
+							}
+							else {
+								scrolltype = MENU_SCROLL_DOWN;
+							}
+
+							if (ui_menu_pass_event_to_parent_if_nonactive(menu, but, level, is_parent_menu, retval)) {
+								break;
+							}
+
+							but = ui_region_find_active_but(region);
+							if (but) {
+								/* Apply scroll operation. */
+								if (scrolltype == MENU_SCROLL_DOWN) {
+									but = ui_but_next_editable(but);
+								}
+								else if (scrolltype == MENU_SCROLL_UP) {
+									but = ui_but_prev_editable(but);
+								}
+								else if (scrolltype == MENU_SCROLL_TOP) {
+									but = ui_but_next_editable((uiBut *) block->buttons.first);
+								}
+								else if (scrolltype == MENU_SCROLL_BOTTOM) {
+									but = ui_but_prev_editable((uiBut *)block->buttons.last);
+								}
+							}
+
+							if (!but) {
+								/* Wrap button or no active button. */
+								uiBut *but_wrap = NULL;
+								if (ELEM(scrolltype, MENU_SCROLL_UP, MENU_SCROLL_BOTTOM)) {
+									but = ui_but_prev_editable((uiBut *) block->buttons.last);
+								}
+								else if (ELEM(scrolltype, MENU_SCROLL_DOWN, MENU_SCROLL_TOP)) {
+									but = ui_but_next_editable((uiBut *)block->buttons.first);
+								}
+								if (but_wrap) {
+									but = but_wrap;
+								}
+							}
+
+							if (but) {
+								ui_handle_button_activate(C, region, but, BUTTON_ACTIVATE);
+								ui_menu_scroll_to_but(region, block, but);
+							}
+						}
+
+						retval = WM_UI_HANDLER_BREAK;
+					}
 				} break;
 			}
 		}
