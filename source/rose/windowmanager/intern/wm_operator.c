@@ -19,6 +19,7 @@
 #include "RNA_prototypes.h"
 
 #include "WM_api.h"
+#include "WM_window.h"
 
 #include <stdio.h>
 
@@ -232,12 +233,45 @@ void WM_operator_properties_filesel(wmOperatorType *ot, int filter, int type, in
 /** \} */
 
 /* -------------------------------------------------------------------- */
+/** \name Quit Operator
+ * \{ */
+
+static wmOperatorStatus wm_rose_quit_exec(rContext *C, wmOperator *op) {
+	WindowManager *wm = CTX_wm_manager(C);
+	LISTBASE_FOREACH(wmWindow *, window, &wm->windows) {
+		if (window->parent == NULL) {
+			WM_window_post_quit_event(window);
+		}
+	}
+	return OPERATOR_FINISHED;
+}
+
+static wmOperatorStatus wm_rose_quit_invoke(rContext *C, wmOperator *op, const wmEvent *evt) {
+	wm_rose_quit_exec(C, op);
+	return OPERATOR_FINISHED;
+}
+
+void WM_OT_quit_rose(wmOperatorType *ot) {
+	ot->name = "Quit Rose";
+	ot->description = "Quit Rose";
+	ot->idname = "WM_OT_quit_rose";
+
+	ot->invoke = wm_rose_quit_invoke;
+	ot->exec = wm_rose_quit_exec;
+
+	WM_operator_properties_filesel(ot, FILE_TYPE_FOLDER, FILE_ROSE, FILE_OPENFILE, WM_FILESEL_FILEPATH | WM_FILESEL_DIRECTORY | WM_FILESEL_FILES);
+}
+
+/** \} */
+
+/* -------------------------------------------------------------------- */
 /** \name Operator Registration & Keymaps
  * \{ */
 
 void WM_operatortypes_register() {
 	WM_operatortype_append(WM_OT_open_mainfile);
 	WM_operatortype_append(WM_OT_save_mainfile);
+	WM_operatortype_append(WM_OT_quit_rose);
 }
 
 /** \} */
@@ -262,6 +296,12 @@ void WM_keymap_window(wmKeyConfig *keyconf) {
 		.type = EVT_SKEY,
 		.value = KM_PRESS,
 		.modifier = KM_CTRL,
+	});
+
+	WM_keymap_add_item(keymap, "WM_OT_quit_rose", &(KeyMapItem_Params){
+		.type = EVT_F4KEY,
+		.value = KM_PRESS,
+		.modifier = KM_ALT,
 	});
 
 	/* clang-format on */
