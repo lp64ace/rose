@@ -855,7 +855,7 @@ ROSE_INLINE eHandlerActionFlag wm_handler_fileselect_call(rContext *C, ListBase 
 	return wm_handler_fileselect_do(C, handlers, handler, event->value);
 }
 
-ROSE_INLINE eHandlerActionFlag wm_handlers_do(rContext *C, wmEvent *event, ListBase *handlers) {
+ROSE_INLINE eHandlerActionFlag wm_handlers_do_intern(rContext *C, wmEvent *event, ListBase *handlers) {
 	eHandlerActionFlag action = WM_HANDLER_CONTINUE;
 
 	if (handlers == NULL) {
@@ -927,6 +927,34 @@ ROSE_INLINE eHandlerActionFlag wm_handlers_do(rContext *C, wmEvent *event, ListB
 	return action;
 }
 
+ROSE_INLINE bool wm_action_not_handled(const eHandlerActionFlag action) {
+	return action == WM_HANDLER_CONTINUE || action == (WM_HANDLER_BREAK | WM_HANDLER_MODAL);
+}
+
+ROSE_INLINE eHandlerActionFlag wm_handlers_do(rContext *C, wmEvent *event, ListBase *handlers) {
+	eHandlerActionFlag action = wm_handlers_do_intern(C, event, handlers);
+
+	WindowManager *wm = CTX_wm_manager(C);
+	wmWindow *window = CTX_wm_window(C);
+
+	if (ISKEYBOARD_OR_BUTTON(event->type)) {
+		if (wm_action_not_handled(action)) {
+			if (event->value == KM_DBL_CLICK) {
+				/* The underlying event is a press, so try and handle this. */
+				event->value = KM_PRESS;
+				action |= wm_handlers_do_intern(C, event, handlers);
+
+				/* Revert value if not handled. */
+				if (wm_action_not_handled(action)) {
+					event->value = KM_DBL_CLICK;
+				}
+			}
+		}
+	}
+
+	return action;
+}
+
 ROSE_INLINE eHandlerActionFlag wm_event_do_region_handlers(rContext *C, wmEvent *event, ARegion *region) {
 	CTX_wm_region_set(C, region);
 	wm_region_mouse_co(C, event);
@@ -966,8 +994,6 @@ void WM_do_handlers(rContext *C) {
 
 			wm_window_make_drawable(wm, window);
 
-			wm_region_mouse_co(C, evt);
-
 			Screen *screen = WM_window_get_active_screen(window);
 			CTX_wm_screen_set(C, screen);
 
@@ -981,6 +1007,8 @@ void WM_do_handlers(rContext *C) {
 
 				CTX_wm_region_set(C, NULL);
 			}
+
+			wm_region_mouse_co(C, evt);
 
 			if ((action & WM_HANDLER_BREAK) == 0) {
 				/** First we do priority handlers, modal + some limited key-maps. */
