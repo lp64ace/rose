@@ -1982,7 +1982,7 @@ void RNA_def_property_enum_funcs(PropertyRNA *property, const char *get, const c
 				eproperty->set = (PropEnumSetFunc)set;
 			}
 			if (item) {
-				eproperty->item = (PropEnumItemFunc)item;
+				eproperty->item = (const EnumPropertyItem *)item;
 			}
 		} break;
 		default: {
