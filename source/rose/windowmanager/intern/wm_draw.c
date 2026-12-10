@@ -529,6 +529,7 @@ void wm_window_draw(rContext *C, wmWindow *window) {
 }
 
 void wm_window_update_animation_time(WindowManager *wm, wmWindow *window) {
+	Screen *screen = WM_window_get_active_screen(window);
 
 	double t = GTK_elapsed_time(wm->handle);
 	double dt = t - window->last_draw;
@@ -549,6 +550,12 @@ void wm_window_update_animation_time(WindowManager *wm, wmWindow *window) {
 		window->runtime.next.frames_per_second = 0;
 		window->runtime.next.frame_min_time = INFINITY;
 		window->runtime.next.frame_max_time = -INFINITY;
+
+		ED_screen_areas_iter(window, screen, area) {
+			if (area->spacetype == SPACE_STATUSBAR) {
+				ED_area_tag_redraw(area);
+			}
+		}
 	}
 	window->runtime.next.frames_per_second++;
 	window->runtime.next.frame_min_time = ROSE_MIN(window->runtime.next.frame_min_time, 1e3f * dt);
