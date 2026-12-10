@@ -169,7 +169,7 @@ ROSE_INLINE void wm_draw_region_blit(ARegion *region, int view) {
 	}
 }
 
-ROSE_INLINE wm_draw_region_blend(ARegion *region, int view, bool blend) {
+ROSE_INLINE void wm_draw_region_blend(ARegion *region, int view, bool blend) {
 	if (!region->draw_buffer) {
 		return;
 	}
@@ -529,6 +529,7 @@ void wm_window_draw(rContext *C, wmWindow *window) {
 }
 
 void wm_window_update_animation_time(WindowManager *wm, wmWindow *window) {
+
 	double t = GTK_elapsed_time(wm->handle);
 	double dt = t - window->last_draw;
 
