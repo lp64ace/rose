@@ -10,9 +10,9 @@ typedef struct RawFileReader {
 	int descr;
 } RawFileReader;
 
-ROSE_STATIC uint64_t file_read(FileReader *reader, void *buffer, size_t size) {
+ROSE_STATIC int64_t file_read(FileReader *reader, void *buffer, size_t size) {
 	RawFileReader *rawreader = (RawFileReader *)reader;
-	uint64_t readsize = LIB_read(rawreader->descr, buffer, size);
+	int64_t readsize = LIB_read(rawreader->descr, buffer, size);
 
 	if (readsize >= 0) {
 		reader->offset += readsize;
@@ -21,7 +21,7 @@ ROSE_STATIC uint64_t file_read(FileReader *reader, void *buffer, size_t size) {
 	return readsize;
 }
 
-ROSE_STATIC uint64_t file_seek(FileReader *reader, uint64_t offset, int whence) {
+ROSE_STATIC int64_t file_seek(FileReader *reader, int64_t offset, int whence) {
 	RawFileReader *rawreader = (RawFileReader *)reader;
 	reader->offset = LIB_seek(rawreader->descr, offset, whence);
 	return reader->offset;
@@ -69,4 +69,60 @@ bool LIB_file_magic_is_zstd(const char header[4]) {
 		return true;
 	}
 	return false;
+}
+
+typedef struct RawMemoryReader {
+	FileReader reader;
+
+	void *memory;
+	int64_t length;
+} RawMemoryReader;
+
+ROSE_STATIC int64_t memory_read(FileReader *reader, void *buffer, size_t size) {
+	RawMemoryReader *rawreader = (RawMemoryReader *)reader;
+	
+	if (!(0 <= reader->offset && reader->offset + size < rawreader->length)) {
+		return 0;
+	}
+
+	memcpy(buffer, POINTER_OFFSET(rawreader->memory, reader->offset), size);
+	reader->offset += size;
+	return size;
+}
+
+ROSE_STATIC int64_t memory_seek(FileReader *reader, int64_t offset, int whence) {
+	RawMemoryReader *rawreader = (RawMemoryReader *)reader;
+	switch (whence) {
+		case SEEK_CUR: {
+			ROSE_assert(0 <= reader->offset + offset && reader->offset + offset < rawreader->length);
+			reader->offset += offset;
+		} break;
+		case SEEK_SET: {
+			ROSE_assert(0 <= offset && offset < rawreader->length);
+			reader->offset = offset;
+		} break;
+		case SEEK_END: {
+			ROSE_assert(offset == 0);
+			reader->offset = rawreader->length ? rawreader->length - 1 : 0;
+		} break;
+	}
+	return reader->offset;
+}
+
+ROSE_STATIC void memory_close(FileReader *reader) {
+	RawMemoryReader *rawreader = (RawMemoryReader *)reader;
+	/** We do not own the memory, do NOT free! */
+}
+
+FileReader *LIB_filereader_new_memory(const void *memory, size_t length) {
+	RawMemoryReader *rawreader = MEM_mallocN(sizeof(RawMemoryReader), "RawMemoryReader");
+
+	rawreader->reader.read = memory_read;
+	rawreader->reader.seek = memory_seek;
+	rawreader->reader.close = memory_close;
+	rawreader->reader.offset = 0;
+	rawreader->memory = memory;
+	rawreader->length = length;
+
+	return (FileReader *)rawreader;
 }

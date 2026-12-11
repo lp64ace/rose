@@ -56,8 +56,8 @@ int LIB_stat(const char *filepath, RoseFileStat *r_stat);
 int LIB_exists(const char *filepath);
 
 int LIB_open(const char *filepath, int oflag, int pmode);
-uint64_t LIB_read(int fd, void *buffer, size_t size);
-uint64_t LIB_seek(int fd, size_t offset, int whence);
+int64_t LIB_read(int fd, void *buffer, size_t size);
+int64_t LIB_seek(int fd, size_t offset, int whence);
 
 /** \} */
 

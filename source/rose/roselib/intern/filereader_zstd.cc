@@ -69,7 +69,7 @@ static bool zstd_read_seek_table(ZstdReader *zstd) {
 	uint64_t frame_start_ofs = 8 + expected_frame_length;
 	/* Sanity check: Before the start of the seek table frame,
 	 * there must be frames_num frames, each of which at least 8 bytes long. */
-	uint64_t seek_frame_start = base->seek(base, -frame_start_ofs, SEEK_END);
+	int64_t seek_frame_start = base->seek(base, -frame_start_ofs, SEEK_END);
 	if (seek_frame_start < frames_num * 8) {
 		return false;
 	}
@@ -173,7 +173,7 @@ static const char *zstd_ensure_cache(ZstdReader *zstd, int frame) {
 	return uncompressed_data;
 }
 
-static uint64_t zstd_read_seekable(FileReader *reader, void *buffer, size_t size) {
+static int64_t zstd_read_seekable(FileReader *reader, void *buffer, size_t size) {
 	ZstdReader *zstd = reinterpret_cast<ZstdReader *>(reader);
 
 	size_t end_offset = zstd->reader.offset + size, read_len = 0;
@@ -202,9 +202,9 @@ static uint64_t zstd_read_seekable(FileReader *reader, void *buffer, size_t size
 	return read_len;
 }
 
-static uint64_t zstd_seek(FileReader *reader, uint64_t offset, int whence) {
+static int64_t zstd_seek(FileReader *reader, int64_t offset, int whence) {
 	ZstdReader *zstd = reinterpret_cast<ZstdReader *>(reader);
-	uint64_t new_pos;
+	int64_t new_pos;
 	if (whence == SEEK_SET) {
 		new_pos = offset;
 	}
@@ -222,7 +222,7 @@ static uint64_t zstd_seek(FileReader *reader, uint64_t offset, int whence) {
 	return zstd->reader.offset;
 }
 
-static uint64_t zstd_read(FileReader *reader, void *buffer, size_t size) {
+static int64_t zstd_read(FileReader *reader, void *buffer, size_t size) {
 	ZstdReader *zstd = reinterpret_cast<ZstdReader *>(reader);
 	ZSTD_outBuffer output = {buffer, size, 0};
 
@@ -230,7 +230,7 @@ static uint64_t zstd_read(FileReader *reader, void *buffer, size_t size) {
 		if (zstd->in_buf.pos == zstd->in_buf.size) {
 			/* Ran out of buffered input data, read some more. */
 			zstd->in_buf.pos = 0;
-			uint64_t readsize = zstd->base->read(zstd->base, static_cast<char *>(const_cast<void *>(zstd->in_buf.src)), zstd->in_buf_max_size);
+			int64_t readsize = zstd->base->read(zstd->base, static_cast<char *>(const_cast<void *>(zstd->in_buf.src)), zstd->in_buf_max_size);
 
 			if (readsize > 0) {
 				/* We got some data, so mark the buffer as refilled. */

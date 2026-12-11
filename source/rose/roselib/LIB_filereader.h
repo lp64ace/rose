@@ -11,8 +11,8 @@ extern "C" {
 
 struct FileReader;
 
-typedef uint64_t (*FileReaderReadFn)(struct FileReader *reader, void *buffer, size_t size);
-typedef uint64_t (*FileReaderSeekFn)(struct FileReader *reader, uint64_t off, int whence);
+typedef int64_t (*FileReaderReadFn)(struct FileReader *reader, void *buffer, size_t size);
+typedef int64_t (*FileReaderSeekFn)(struct FileReader *reader, int64_t off, int whence);
 typedef void (*FileReaderCloseFn)(struct FileReader *reader);
 
 typedef struct FileReader {
@@ -20,12 +20,13 @@ typedef struct FileReader {
 	FileReaderSeekFn seek;
 	FileReaderCloseFn close;
 
-	uint64_t offset;
+	int64_t offset;
 } FileReader;
 
 /** Raw byte read from simple native file descriptor! */
 FileReader *LIB_filereader_new_file(int descr);
 FileReader *LIB_filereader_new_zstd(FileReader *reader);
+FileReader *LIB_filereader_new_memory(const void *memory, size_t length);
 
 bool LIB_file_magic_is_zstd(const char header[4]);
 

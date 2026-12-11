@@ -58,8 +58,8 @@ int LIB_open(const char *filepath, int oflag, int pmode) {
 #endif
 }
 
-uint64_t LIB_read(int fd, void *buffer, size_t size) {
-	uint64_t nbytes_read_total = 0;
+int64_t LIB_read(int fd, void *buffer, size_t size) {
+	int64_t nbytes_read_total = 0;
 	while (true) {
 		int nbytes = read(fd, buffer, ROSE_MIN(size, INT_MAX));
 		if (nbytes == size) {
@@ -81,7 +81,7 @@ uint64_t LIB_read(int fd, void *buffer, size_t size) {
 	}
 }
 
-uint64_t LIB_seek(int fd, size_t offset, int whence) {
+int64_t LIB_seek(int fd, size_t offset, int whence) {
 #ifdef WIN32
 	return _lseeki64(fd, offset, whence);
 #else

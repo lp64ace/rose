@@ -1024,6 +1024,49 @@ ROSE_STATIC FileData *rlo_filedata_from_file(const char *filepath) {
 	return NULL;
 }
 
+FileReader *RLO_file_reader_uncompressed_from_memory(const void *memory, size_t length) {
+	return RLO_file_reader_uncompressed(LIB_filereader_new_memory(memory, length));
+}
+
+ROSE_STATIC FileData *rlo_filedata_from_memory_open(const void *memory, size_t length) {
+	FileReader *rawfile = RLO_file_reader_uncompressed_from_memory(memory, length), *file = NULL;
+
+	char header[4];
+	if (rawfile == NULL || rawfile->read(rawfile, header, sizeof(header)) != sizeof(header)) {
+		if (rawfile) {
+			rawfile->close(rawfile);
+		}
+		return NULL;
+	}
+
+	rawfile->seek(rawfile, 0, SEEK_SET);
+
+	if (memcmp(header, "ROSE", sizeof(header)) == 0) {
+		SWAP(FileReader *, file, rawfile);
+	}
+
+	if (rawfile) {
+		rawfile->close(rawfile);
+	}
+
+	if (file == NULL) {
+		return NULL;
+	}
+
+	FileData *fd = filedata_new();
+	fd->file = file;
+
+	return fd;
+}
+
+ROSE_STATIC FileData *rlo_filedata_from_memory(const void *memory, size_t length) {
+	FileData *fd = rlo_filedata_from_memory_open(memory, length);
+	if (fd != NULL) {
+		return rlo_decode_and_check(fd);
+	}
+	return NULL;
+}
+
 /** \} */
 
 /* -------------------------------------------------------------------- */
@@ -1131,7 +1174,9 @@ ROSE_STATIC RoseFileData *rlo_read_file_internal(FileData *fd, const char *filep
 
 	LIB_addtail(&mainlist, rfd->main);
 	fd->mainlist = &mainlist;
-	LIB_strcpy(rfd->main->filepath, ARRAY_SIZE(rfd->main->filepath), filepath);
+	if (filepath) {
+		LIB_strcpy(rfd->main->filepath, ARRAY_SIZE(rfd->main->filepath), filepath);
+	}
 
 	RHead *head = rlo_rhead_first(fd);
 
@@ -1173,6 +1218,16 @@ RoseFileData *RLO_read_from_file(const char *filepath, int flag) {
 	FileData *fd = rlo_filedata_from_file(filepath);
 	if (fd) {
 		rfd = rlo_read_file_internal(fd, filepath, flag);
+		filedata_free(fd);
+	}
+	return rfd;
+}
+
+struct RoseFileData *RLO_read_from_memory(const void *memory, size_t length, int flag) {
+	RoseFileData *rfd = NULL;
+	FileData *fd = rlo_filedata_from_memory(memory, length);
+	if (fd) {
+		rfd = rlo_read_file_internal(fd, NULL, flag);
 		filedata_free(fd);
 	}
 	return rfd;

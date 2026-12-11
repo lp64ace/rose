@@ -53,7 +53,7 @@ enum {
 };
 
 struct RoseFileData *RLO_read_from_file(const char *filepath, int flag);
-// struct RoseFileData *RLO_read_from_memory(const void *memory, size_t length, int flag);
+struct RoseFileData *RLO_read_from_memory(const void *memory, size_t length, int flag);
 
 void RLO_rosefile_data_free(struct RoseFileData *rfd);
 
