@@ -271,7 +271,7 @@ ROSE_STATIC void rose_write_nla_strips(RoseWriter *writer, ListBase *strips) {
 }
 
 void KER_nla_rose_write(RoseWriter *writer, ListBase *tracks) {
-	LISTBASE_FOREACH (NlaTrack *, track, tracks) {
+	LISTBASE_FOREACH(NlaTrack *, track, tracks) {
 		RLO_write_struct(writer, NlaTrack, track);
 
 		rose_write_nla_strips(writer, &track->strips);
@@ -279,7 +279,7 @@ void KER_nla_rose_write(RoseWriter *writer, ListBase *tracks) {
 }
 
 ROSE_STATIC void rose_data_read_nla_strips(RoseDataReader *reader, ListBase *strips) {
-	LISTBASE_FOREACH (NlaStrip *, strip, strips) {
+	LISTBASE_FOREACH(NlaStrip *, strip, strips) {
 		RLO_read_struct_list(reader, NlaStrip, &strip->strips);
 		rose_data_read_nla_strips(reader, &strip->strips);
 
@@ -292,7 +292,7 @@ ROSE_STATIC void rose_data_read_nla_strips(RoseDataReader *reader, ListBase *str
 }
 
 void KER_nla_rose_read_data(RoseDataReader *reader, ID *id, ListBase *tracks) {
-	LISTBASE_FOREACH (NlaTrack *, track, tracks) {
+	LISTBASE_FOREACH(NlaTrack *, track, tracks) {
 		RLO_read_struct_list(reader, NlaStrip, &track->strips);
 
 		rose_data_read_nla_strips(reader, &track->strips);
@@ -300,7 +300,7 @@ void KER_nla_rose_read_data(RoseDataReader *reader, ID *id, ListBase *tracks) {
 }
 
 void KER_nla_rose_read_lib(RoseLibReader *reader, ID *id, ListBase *strips) {
-	LISTBASE_FOREACH (NlaStrip *, strip, strips) {
+	LISTBASE_FOREACH(NlaStrip *, strip, strips) {
 		RLO_read_id_address(reader, id->lib, &strip->action);
 	}
 }
