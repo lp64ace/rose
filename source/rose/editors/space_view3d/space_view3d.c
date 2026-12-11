@@ -211,19 +211,11 @@ void ED_view3d_draw_setup_view(ARegion *region, const float viewmat[4][4], const
 }
 
 ROSE_INLINE void view3d_main_region_draw(rContext *C, ARegion *region) {
-	ED_region_default_draw(C, region);
-
-	GPU_matrix_push();
-	GPU_matrix_identity_set();
-	GPU_matrix_push_projection();
-	GPU_matrix_identity_projection_set();
+	ED_region_clear(C, region, TH_BACK);
 
 	ED_view3d_draw_setup_view(region, NULL, NULL, NULL);
 
 	DRW_draw_view(C);
-
-	GPU_matrix_pop_projection();
-	GPU_matrix_pop();
 }
 
 ROSE_INLINE void view3d_main_region_free(struct ARegion *region) {

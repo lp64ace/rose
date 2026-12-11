@@ -720,7 +720,7 @@ ROSE_STATIC void view2d_masks(View2D *v2d, const rcti *mask_scroll) {
 	}
 	if (v2d->scroll & V2D_SCROLL_VERTICAL_HIDE) {
 		if (!(v2d->scroll & V2D_SCROLL_VERTICAL_HANDLES)) {
-			if (LIB_rctf_size_y(&v2d->tot) + 0.01f > LIB_rctf_size_y(&v2d->cur)) {
+			if (LIB_rctf_size_y(&v2d->tot) > LIB_rctf_size_y(&v2d->cur)) {
 				v2d->scroll &= ~V2D_SCROLL_VERTICAL_FULLR;
 			}
 			else {
@@ -1097,6 +1097,15 @@ void UI_view2d_view_ortho(const View2D *v2d) {
 
 	/* set matrix on all appropriate axes */
 	GPU_matrix_ortho_set(curmasked.xmin, curmasked.xmax, curmasked.ymin, curmasked.ymax, GPU_MATRIX_ORTHO_CLIP_NEAR_DEFAULT, GPU_MATRIX_ORTHO_CLIP_FAR_DEFAULT);
+}
+
+void UI_view2d_view_restore(const rContext *C) {
+	ARegion *region = CTX_wm_region(C);
+	const int width = LIB_rcti_size_x(&region->winrct) + 1;
+	const int height = LIB_rcti_size_y(&region->winrct) + 1;
+
+	GPU_matrix_ortho_set(0.0f, width, 0.0f, height, GPU_MATRIX_ORTHO_CLIP_NEAR_DEFAULT, GPU_MATRIX_ORTHO_CLIP_FAR_DEFAULT);
+	GPU_matrix_identity_set();
 }
 
 /** \} */

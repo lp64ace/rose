@@ -55,7 +55,7 @@ ROSE_INLINE void statusbar_exit(WindowManager *wm, ScrArea *area) {
 /** \name StatusBar Main Region Methods
  * \{ */
 
-ROSE_STATIC void statusbar_header_region_layout(rContext *C, ARegion *region) {
+ROSE_INLINE void statusbar_header_region_layout(rContext *C, ARegion *region) {
 	wmWindow *window = CTX_wm_window(C);
 
 	uiBlock *block;
@@ -63,10 +63,17 @@ ROSE_STATIC void statusbar_header_region_layout(rContext *C, ARegion *region) {
 	if ((block = UI_block_begin(C, region, "STATUSBAR_menu", UI_EMBOSS_EMBOSS))) {
 		uiLayout *root = UI_block_layout(block, UI_LAYOUT_HORIZONTAL, ITEM_LAYOUT_COL, 0, region->sizey, 0, 0);
 		uiLayout *layout = UI_layout_row(root, PIXELSIZE);
+		UI_layout_separator(layout, 1.0f, UI_BTYPE_SEPR);
 		but = uiDefBut(block, BUTTP2(UI_BTYPE_LABEL, UI_POINTER_FLOAT), "", 0, 0, 3 * UI_UNIT_X, UI_UNIT_Y, &window->runtime.last.frames_per_second, 0.0f, INT_MAX);
-		uiButEnableDrawFlag(but, UI_BUT_TEXT_LEFT);
+		UI_layout_separator(layout, 1.0f, UI_BTYPE_SEPR);
 		UI_block_end(C, block);
 	}
+}
+
+ROSE_INLINE void statusbar_header_draw(rContext *C, ARegion *region) {
+	ED_region_clear(C, region, TH_BACK);
+
+	UI_blocklist_draw(C, region);
 }
 
 /** \} */
@@ -95,7 +102,7 @@ void ED_spacetype_statusbar() {
 		LIB_addtail(&st->regiontypes, art);
 		art->regionid = RGN_TYPE_HEADER;
 		art->layout = statusbar_header_region_layout;
-		art->draw = ED_region_header_draw;
+		art->draw = statusbar_header_draw;
 		art->init = ED_region_header_init;
 		art->exit = ED_region_header_exit;
 		art->keymapflag = ED_KEYMAP_UI;

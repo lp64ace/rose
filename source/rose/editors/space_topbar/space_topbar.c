@@ -83,15 +83,17 @@ void topbar_menu_create_file(rContext *C, uiLayout *layout, void *arg1) {
 	uiBut *but;
 	
 	but = uiDefIconTextBut(block, BUTTP1(UI_BTYPE_BUT), ICON_FILE_NEW, "New", 0, 0, 0, UI_UNIT_Y, NULL, 0, 0);
+	uiButEnableFlag(but, UI_DISABLED);
 	but = uiDefIconTextBut(block, BUTTP1(UI_BTYPE_BUT), ICON_FILE_FOLDER, "Open", 0, 0, 0, UI_UNIT_Y, NULL, 0, 0);
 	UI_but_operator_set(but, ot_open, OP_INVOKE_DEFAULT, NULL);
-	UI_layout_seprator(layout, 1.0f, UI_BTYPE_SEPR_LINE);
+	UI_layout_separator(layout, 1.0f, UI_BTYPE_SEPR_LINE);
 	but = uiDefIconTextBut(block, BUTTP1(UI_BTYPE_BUT), ICON_FILE_TICK, "Save", 0, 0, 0, UI_UNIT_Y, NULL, 0, 0);
-	UI_but_operator_set(but, ot_save, OP_INVOKE_DEFAULT, NULL);
+	uiButEnableFlag(but, UI_DISABLED);
 	but = uiDefIconTextBut(block, BUTTP1(UI_BTYPE_BUT), ICON_NONE, "Save As...", 0, 0, 0, UI_UNIT_Y, NULL, 0, 0);
-	UI_layout_seprator(layout, 1.0f, UI_BTYPE_SEPR_LINE);
+	UI_but_operator_set(but, ot_save, OP_INVOKE_DEFAULT, NULL);
+	UI_layout_separator(layout, 1.0f, UI_BTYPE_SEPR_LINE);
 	but = uiDefIconTextMenuBut(block, topbar_menu_create_file_import, NULL, ICON_IMPORT, "Import", 0, 0, 0, UI_UNIT_Y);
-	UI_layout_seprator(layout, 1.0f, UI_BTYPE_SEPR_LINE);
+	UI_layout_separator(layout, 1.0f, UI_BTYPE_SEPR_LINE);
 	but = uiDefIconTextBut(block, BUTTP1(UI_BTYPE_BUT), ICON_QUIT, "Quit", 0, 0, 0, UI_UNIT_Y, NULL, 0, 0);
 	UI_but_operator_set(but, ot_quit, OP_INVOKE_DEFAULT, NULL);
 
@@ -121,6 +123,12 @@ ROSE_INLINE void topbar_header_region_layout(rContext *C, ARegion *region) {
 		but = uiDefMenuBut(block, topbar_menu_create_edit, NULL, "Edit", 0, 0, 2 * UI_UNIT_X, UI_UNIT_Y);
 		UI_block_end(C, block);
 	}
+}
+
+ROSE_INLINE void topbar_header_region_draw(rContext *C, ARegion *region) {
+	ED_region_clear(C, region, TH_BACK);
+
+	UI_blocklist_draw(C, region);
 }
 
 /** \} */
@@ -157,7 +165,7 @@ void ED_spacetype_topbar() {
 		LIB_addtail(&st->regiontypes, art);
 		art->regionid = RGN_TYPE_HEADER;
 		art->layout = topbar_header_region_layout;
-		art->draw = ED_region_header_draw;
+		art->draw = topbar_header_region_draw;
 		art->init = ED_region_header_init;
 		art->exit = ED_region_header_exit;
 		art->keymapflag = ED_KEYMAP_UI;

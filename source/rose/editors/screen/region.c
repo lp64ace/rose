@@ -15,6 +15,7 @@
 
 #include "LIB_linklist.h"
 #include "LIB_listbase.h"
+#include "LIB_math_vector.h"
 #include "LIB_rect.h"
 #include "LIB_utildefines.h"
 
@@ -64,6 +65,93 @@ void ED_region_exit(rContext *C, ARegion *region) {
 	CTX_wm_region_set(C, prevar);
 }
 
+void ED_region_draw_overflow_indication(const ScrArea *area, const ARegion *region, const rcti *mask) {
+	const bool is_overlap = region->overlap;
+	const bool is_header = ELEM(region->regiontype, RGN_TYPE_HEADER, RGN_TYPE_FOOTER);
+	const bool narrow = region->v2d.scroll & (V2D_SCROLL_VERTICAL | V2D_SCROLL_HORIZONTAL);
+	const float gradient_width = (narrow ? 4.0f : 16.0f) * PIXELSIZE;
+	const float transition = WIDGET_UNIT * PIXELSIZE;
+
+	float opaque[4];
+	if (narrow) {
+		UI_GetThemeColor4fv(TH_BACK, opaque);
+		opaque[3] = 0.2f;
+	}
+	else {
+		UI_GetThemeColor4fv(TH_BACK, opaque);
+		opaque[3] = 1.0f;
+		if (!is_header) {
+			mul_v3_fl(opaque, 0.85f);
+		}
+	}
+
+	if (!mask) {
+		mask = &region->v2d.mask;
+	}
+
+	int width = LIB_rcti_size_x(mask) + 1;
+	int height = LIB_rcti_size_y(mask) + 1;
+	float offset_x = mask->xmin;
+	float offset_y = mask->ymin;
+
+	if (is_overlap) {
+		if (is_header) {
+			offset_y += 3.0f;
+		}
+		else if (region->panels.first) {
+			offset_x = 0.4f * WIDGET_UNIT;
+			width -= (2 * 0.4f * WIDGET_UNIT);
+		}
+	}
+
+	rctf rect;
+	float transparent[4];
+	copy_v3_v3(transparent, opaque);
+	transparent[3] = 0.0f;
+	float grad_color[4];
+
+	if (region->v2d.cur.xmax < region->v2d.tot.xmax) {
+		/* Right Edge. */
+		rect.xmax = offset_x + width;
+		rect.xmin = offset_x + rect.xmax - gradient_width;
+		rect.ymin = offset_y;
+		rect.ymax = height;
+		copy_v4_v4(grad_color, opaque);
+		grad_color[3] *= ROSE_MIN((region->v2d.tot.xmax - region->v2d.cur.xmax) / transition, 1.0f);
+		UI_draw_roundbox_4fv_ex(&rect, grad_color, transparent, 0.0f, NULL, 0.0f, 0.0f);
+	}
+	if (region->v2d.cur.xmin > region->v2d.tot.xmin) {
+		/* Left Edge. */
+		rect.xmin = offset_x;
+		rect.xmax = rect.xmin + gradient_width;
+		rect.ymin = offset_y;
+		rect.ymax = height;
+		copy_v4_v4(grad_color, opaque);
+		grad_color[3] *= ROSE_MIN((region->v2d.cur.xmin - region->v2d.tot.xmin) / transition, 1.0f);
+		UI_draw_roundbox_4fv_ex(&rect, transparent, grad_color, 0.0f, NULL, 0.0f, 0.0f);
+	}
+	if (region->v2d.cur.ymax < region->v2d.tot.ymax) {
+		/* Top Edge. */
+		rect.xmin = offset_x;
+		rect.xmax = offset_x + width;
+		rect.ymax = offset_y + height;
+		rect.ymin = rect.ymax - gradient_width;
+		copy_v4_v4(grad_color, opaque);
+		grad_color[3] *= ROSE_MIN((region->v2d.tot.ymax - region->v2d.cur.ymax) / transition, 1.0f);
+		UI_draw_roundbox_4fv_ex(&rect, grad_color, transparent, 1.0f, NULL, 0.0f, 0.0f);
+	}
+	if (region->v2d.cur.ymin > region->v2d.tot.ymin) {
+		/* Bottom Edge. */
+		rect.xmin = offset_x;
+		rect.xmax = offset_x + width;
+		rect.ymin = offset_y;
+		rect.ymax = rect.ymin + gradient_width;
+		copy_v4_v4(grad_color, opaque);
+		grad_color[3] *= ROSE_MIN((region->v2d.cur.ymin - region->v2d.tot.ymin) / transition, 1.0f);
+		UI_draw_roundbox_4fv_ex(&rect, transparent, grad_color, 1.0f, NULL, 0.0f, 0.0f);
+	}
+}
+
 void ED_region_update_rect(ARegion *region) {
 	region->sizex = LIB_rcti_size_x(&region->winrct) + 1;
 	region->sizey = LIB_rcti_size_y(&region->winrct) + 1;
@@ -79,7 +167,7 @@ void ED_panel_do_draw(rContext *C, ARegion *region, ListBase *lb, PanelType *pt,
 		int labelx = 0, labely = 0;
 		UI_panel_label_offset(block, &labelx, &labely);
 
-		panel->layout = UI_block_layout(block, UI_LAYOUT_HORIZONTAL, ITEM_LAYOUT_ROW, labelx, labely, UI_UNIT_Y, PIXELSIZE);
+		panel->layout = UI_block_layout(block, UI_LAYOUT_HORIZONTAL, ITEM_LAYOUT_ROW, labelx, labely, UI_UNIT_Y, 0);
 		pt->draw_header(C, panel);
 		panel->layout = NULL;
 
@@ -87,7 +175,7 @@ void ED_panel_do_draw(rContext *C, ARegion *region, ListBase *lb, PanelType *pt,
 	}
 	UI_panel_header_buttons_end(panel);
 
-	panel->layout = UI_block_layout(block, UI_LAYOUT_VERTICAL, ITEM_LAYOUT_ROOT, 0, 0, region->sizex, PIXELSIZE);
+	panel->layout = UI_block_layout(block, UI_LAYOUT_VERTICAL, ITEM_LAYOUT_ROOT, 0, 0, region->sizex, BORDERPADDING);
 	pt->draw(C, panel);
 	panel->layout = NULL;
 
@@ -221,7 +309,7 @@ void ED_region_do_layout(rContext *C, ARegion *region) {
 	region->flag &= ~RGN_FLAG_LAYOUT;
 }
 
-ROSE_INLINE void region_clear(rContext *C, ARegion *region, const int colorid) {
+void ED_region_clear(rContext *C, ARegion *region, const int colorid) {
 	ScrArea *area = CTX_wm_area(C);
 	
 	float back[4];
@@ -237,29 +325,79 @@ ROSE_INLINE void region_clear(rContext *C, ARegion *region, const int colorid) {
 }
 
 void ED_region_panels_draw(rContext *C, ARegion *region) {
+	ScrArea *area = CTX_wm_area(C);
+
 	View2D *v2d = &region->v2d;
 	const float aspect = LIB_rctf_size_y(&region->v2d.cur) / (LIB_rcti_size_y(&region->v2d.mask) + 1);
-
 	if (region->alignment != RGN_ALIGN_FLOAT) {
-		region_clear(C, region, TH_BACK);
+		ED_region_clear(C, region, TH_BACK);
 	}
 
 	/* reset line width for drawing tabs */
 	GPU_line_width(1.0f);
 
-	/* set the view */
 	UI_view2d_view_ortho(v2d);
 
-	/* View2D matrix might have changed due to dynamic sized regions. */
-	UI_panels_draw(C, region);
+	UI_blocklist_update_window_matrix(C, region);
+
+	const int min_draw_size = ROSE_MIN(UI_UNIT_X, region->type->prefsizex);
+	if (region->sizex >= (min_draw_size / aspect)) {
+		UI_panels_draw(C, region);
+	}
+
+	UI_view2d_view_restore(C);
+
+	/* scrollers */
+	ED_region_draw_overflow_indication(area, region, NULL);
+
+	int min_width = 2 * UI_UNIT_X;
+	if (LIB_rcti_size_x(&region->winrct) <= min_width) {
+		v2d->scroll &= ~(V2D_SCROLL_HORIZONTAL | V2D_SCROLL_VERTICAL);
+	}
+	UI_view2d_scrollers_draw(v2d, NULL);
+}
+
+void ED_region_panels_do_draw(rContext *C, ARegion *region) {
+	ED_region_panels_layout(C, region);
+	ED_region_panels_draw(C, region);
 }
 
 ROSE_INLINE void region_draw_status_text(ScrArea *area, ARegion *region) {
-	int font = RFT_default();
+	float header_color[4];
+	UI_GetThemeColor4fv(TH_BACK, header_color);
 
+	/* Fill with header color when the region is not overlapped. */
+	if (!region->overlap) {
+		const rctf rect = {0.0f, region->sizex, 0.0f, region->sizey};
+		UI_draw_roundbox_3fv_alpha(&rect, true, 0.0f, header_color, 1.0f);
+	}
+
+	int font = RFT_default();
+	float x = 12.0f * PIXELSIZE;
+	const float y = 0.4f * UI_UNIT_Y;
 	const float width = RFT_width(font, region->heading, UI_MAX_DRAW_STR);
 
-	RFT_position(font, (region->sizex - width) / 2, UI_UNIT_Y * 0.4f, 0.0f);
+	GPU_blend(GPU_BLEND_ALPHA);
+
+	/* Center the text horizontally. */
+	x = (region->sizex - width) / 2.0f;
+	const float pad = 5.0f * PIXELSIZE;
+	const float x1 = x - pad;
+	const float x2 = x + width + pad;
+	const float y1 = 3.0f * PIXELSIZE;
+	const float y2 = region->sizey - (4.0f * PIXELSIZE);
+
+	/* Ensure header_color is not too transparent. */
+	header_color[3] = ROSE_MAX(header_color[3], 0.6f);
+	if (region->overlap) {
+		/* Draw a background behind the text for extra contrast. */
+		UI_draw_roundbox_corner_set(UI_CNR_ALL);
+		const rctf rect = {x1, x2, y1, y2};
+		UI_draw_roundbox_4fv(&rect, true, 4.0f, header_color);
+	}
+
+	UI_GetThemeColor4fv(TH_TEXT_HI, header_color);
+	RFT_position(font, (region->sizex - width) / 2, UI_UNIT_Y * 0.3f, 0.0f);
 	RFT_draw(font, region->heading, UI_MAX_DRAW_STR);
 }
 
@@ -274,26 +412,14 @@ void ED_region_do_draw(rContext *C, ARegion *region) {
 
 	GPU_matrix_push();
 	GPU_matrix_push_projection();
-	
-	if (!LIB_listbase_is_empty(&region->panels)) {
-		ED_region_panels_draw(C, region);
-	}
 
 	ED_region_pixelspace(region);
 
-	if (region->heading) {
-		region_draw_status_text(area, region);
-	}
 	if (region->type->draw) {
 		region->type->draw(C, region);
 	}
-
-	View2D *v2d = &region->v2d;
-
-	LISTBASE_FOREACH(uiBlock *, block, &region->uiblocks) {
-		if (block->panel == NULL && block->active) {
-			UI_block_draw(C, block);
-		}
+	if (region->heading) {
+		region_draw_status_text(area, region);
 	}
 
 	region_draw_azones(area, region);
@@ -312,7 +438,7 @@ void ED_region_header_exit(WindowManager *wm, ARegion *region) {
 }
 
 void ED_region_header_draw(rContext *C, ARegion *region) {
-	region_clear(C, region, TH_BACK);
+	ED_region_clear(C, region, TH_BACK);
 }
 
 void ED_region_default_init(WindowManager *wm, ARegion *region) {
@@ -320,10 +446,6 @@ void ED_region_default_init(WindowManager *wm, ARegion *region) {
 }
 
 void ED_region_default_exit(WindowManager *wm, ARegion *region) {
-}
-
-void ED_region_default_draw(rContext *C, ARegion *region) {
-	region_clear(C, region, TH_BACK);
 }
 
 void ED_region_cursor_set(struct wmWindow *window, struct ScrArea *area, struct ARegion *region) {

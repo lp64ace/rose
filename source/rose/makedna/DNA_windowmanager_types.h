@@ -313,7 +313,9 @@ typedef enum eFileSel_Filter {
 } eFileSel_Filter;
 
 typedef enum eFileSel_Type {
-	FILE_ROSE = 1, /* don't display relative paths */
+	FILE_LOADLIB = 1,
+	FILE_ROSE = 2, /* don't display relative paths */
+	FILE_SPECIAL = 3,
 } eFileSel_Type;
 
 typedef enum eFileSel_FileType {

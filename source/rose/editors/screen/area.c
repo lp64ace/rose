@@ -493,7 +493,7 @@ ROSE_STATIC void region_rect_recursive(ScrArea *area, ARegion *region, rcti *rem
 			region->type->prefsizex = AREAMINX;
 		}
 		if (region->sizey == 0 && region->type->prefsizey == 0) {
-			region->type->prefsizey = UI_UNIT_Y;
+			region->type->prefsizey = HEADERY;
 		}
 	}
 

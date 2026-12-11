@@ -219,10 +219,10 @@ void UI_block_layout_free(uiBlock *block) {
 	}
 }
 
-void UI_layout_seprator(struct uiLayout *layout, float factor, int type) {
+void UI_layout_separator(struct uiLayout *layout, float factor, int type) {
 	uiBlock *block = UI_layout_block(layout);
 	const bool is_menu = ui_block_is_menu(block);
-	const int space = (is_menu) ? 7 * PIXELSIZE : 6 * PIXELSIZE;
+	const int space = (is_menu) ? 6 * factor : 3 * factor;
 	bool is_vertical_bar = (layout->w == 0);
 	UI_block_layout_set_current(block, layout);
 	uiBut *but = uiDefBut(block, BUTTP1(type), "", 0, 0, space, space, NULL, 0.0f, 0.0f);
@@ -728,7 +728,7 @@ ROSE_INLINE void ui_item_layout_col(uiLayout *layout) {
 	LISTBASE_FOREACH_INDEX(uiItem *, nested, &layout->items, items) {
 		ui_item_size(nested, &w, &h);
 
-		rawh += h;
+		rawh += h + layout->space;	// even flex items have space
 		flex += (h == 0);
 	}
 
@@ -742,11 +742,11 @@ ROSE_INLINE void ui_item_layout_col(uiLayout *layout) {
 		ui_item_size(nested, &w, &h);
 
 		if (h == 0) {
-			h = ui_item_fit(flex, y, rawh, layout->w, last == nested, layout->alignment);	// Flex
+			h = ui_item_fit(flex, y, rawh, layout->h, last == nested, layout->alignment);	// Flex
 		}
 
 		y -= h;
-		ui_item_position(nested, x, y, w, h);
+		ui_item_position(nested, x, y, layout->w, h);
 		const int cnt = spaces_after_col_item(layout, nested, nested->next);
 		y -= cnt * layout->space;
 	}
@@ -764,7 +764,7 @@ ROSE_INLINE void ui_item_layout_row(uiLayout *layout) {
 	LISTBASE_FOREACH_INDEX(uiItem *, nested, &layout->items, items) {
 		ui_item_size(nested, &w, &h);
 
-		raww += w;
+		raww += w + layout->space;	// even flex items have space
 		flex += (w == 0);
 	}
 
@@ -781,7 +781,7 @@ ROSE_INLINE void ui_item_layout_row(uiLayout *layout) {
 			w = ui_item_fit(flex, x, raww, layout->w, last == nested, layout->alignment); // Flex
 		}
 
-		ui_item_position(nested, x, y - h, w, h);
+		ui_item_position(nested, x, y - layout->h, w, layout->h);
 
 		const int cnt = spaces_after_row_item(layout, nested, nested->next);
 		x += w + cnt * layout->space;
@@ -990,7 +990,7 @@ void template_header(uiLayout *layout, rContext *C) {
 	uiLayout *absolute = UI_layout_absolute(layout);
 	uiBlock *block = UI_layout_block(absolute);
 
-	ED_area_header_switch_button(C, block, 0);
+	// ED_area_header_switch_button(C, block, 0);
 }
 
 /** \} */

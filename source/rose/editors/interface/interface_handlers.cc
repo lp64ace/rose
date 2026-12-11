@@ -2024,3 +2024,39 @@ void UI_region_handlers_add(ListBase *handlers) {
 }
 
 /** \} */
+
+/* -------------------------------------------------------------------- */
+/** \name Public Utilities
+ * \{ */
+
+void UI_region_free_active_but_all(rContext *C, ARegion *region) {
+	LISTBASE_FOREACH(uiBlock *, block, &region->uiblocks) {
+		LISTBASE_FOREACH(uiBut *, but, &block->buttons) {
+			if (but->active == NULL) {
+				continue;
+			}
+			ui_but_active_free(C, but);
+		}
+	}
+}
+
+void UI_screen_free_active_but_highlight(rContext *C, Screen *screen) {
+	wmWindow *win = CTX_wm_window(C);
+
+	ED_screen_areas_iter(win, screen, area) {
+		LISTBASE_FOREACH(ARegion *, region, &area->regionbase) {
+			uiBut *but = ui_region_find_active_but(region);
+			if (but) {
+				uiHandleButtonData *data = but->active;
+
+				if (data->menu == NULL) {
+					if (data->state == BUTTON_STATE_HIGHLIGHT) {
+						ui_but_active_free(C, but);
+					}
+				}
+			}
+		}
+	}
+}
+
+/** \} */

@@ -70,6 +70,7 @@ struct GPUBatch *ui_batch_roundbox_shadow_get();
 
 void widgetbase_draw_cache_begin();
 void widgetbase_draw_cache_end();
+void widgetbase_draw_cache_flush();
 
 /** \} */
 

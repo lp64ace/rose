@@ -6,6 +6,8 @@
 
 #include "ED_screen.h"
 
+#include "UI_interface.h"
+
 #include "LIB_assert.h"
 #include "LIB_listbase.h"
 #include "LIB_utildefines.h"
@@ -133,6 +135,8 @@ void ED_screen_set_active_region(rContext *C, wmWindow *window, const int xy[2])
 
 	if (region_prev != screen->active_region) {
 		ED_screen_areas_iter(window, screen, area_iter) {
+			bool do_draw = false;
+
 			if (area == area_iter) {
 				// Do not deactivate the area if it is the same as the old one.
 				continue;
@@ -145,6 +149,18 @@ void ED_screen_set_active_region(rContext *C, wmWindow *window, const int xy[2])
 						area_iter->type->deactivate(area_iter);
 					}
 				}
+
+				if (ELEM(region, region_prev, screen->active_region)) {
+					do_draw = true;
+				}
+			}
+
+			if (do_draw) {
+				LISTBASE_FOREACH(ARegion *, region, &area_iter->regionbase) {
+					if (ELEM(region->regiontype, RGN_TYPE_HEADER)) {
+						ED_region_tag_redraw_no_rebuild(region);
+					}
+				}
 			}
 		}
 	}
@@ -154,6 +170,10 @@ void ED_screen_set_active_region(rContext *C, wmWindow *window, const int xy[2])
 	}
 	else {
 		region_cursor_set_ex(window, area, screen->active_region, region_prev != screen->active_region);
+
+		if (region_prev != screen->active_region) {
+			UI_screen_free_active_but_highlight(C, screen);
+		}
 	}
 }
 

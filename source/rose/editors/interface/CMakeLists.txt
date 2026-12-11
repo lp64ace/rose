@@ -53,7 +53,6 @@ set(LIB
 	rose::source::rosefont
 	rose::source::gpu
 	rose::source::rna
-	rose::source::editors::screen
 	rose::source::windowmanager
 	
 	# External Library Dependencies

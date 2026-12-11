@@ -40,6 +40,7 @@ set(SRC
 set(LIB
 	# Internal Library Dependencies
 	rose::intern::guardedalloc
+	rose::source::editors::interface
 	rose::source::rosekernel
 	rose::source::dna
 	rose::source::rna

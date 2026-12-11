@@ -113,6 +113,7 @@ char UI_view2d_rect_in_scrollers(const struct ARegion *region, const struct View
  * \{ */
 
 void UI_view2d_view_ortho(const struct View2D *v2d);
+void UI_view2d_view_restore(const struct rContext *C);
 
 /** \} */
 

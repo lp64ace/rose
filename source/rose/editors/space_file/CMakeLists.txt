@@ -22,6 +22,8 @@ set(INC_SYS
 # Define Source Files
 
 set(SRC
+	file_intern.h
+	file_panels.cc
 	filesel.cc
 	space_file.c
 	

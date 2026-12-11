@@ -493,9 +493,9 @@ static void popup_block_free_arg(void *pup) {
  * \{ */
 
 ROSE_STATIC void ui_block_region_draw(rContext *C, ARegion *region) {
-	float back[4];
-	UI_GetThemeColor4fv(TH_BACK, back);
-	GPU_clear_color(back[0], back[1], back[2], back[3]);
+	ED_region_clear(C, region, TH_BACK);
+
+	UI_blocklist_draw(C, region);
 }
 
 ROSE_STATIC void ui_popup_block_clip(wmWindow *window, uiBlock *block) {

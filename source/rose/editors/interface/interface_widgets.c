@@ -201,6 +201,10 @@ typedef enum WidgetTypeEnum {
 	UI_WTYPE_SLIDER,
 	UI_WTYPE_EXEC,
 
+	/* strings */
+	UI_WTYPE_NAME,
+
+	/* menus */
 	UI_WTYPE_PULLDOWN,
 	UI_WTYPE_MENU_ITEM,
 	UI_WTYPE_MENU_BACK,
@@ -868,6 +872,8 @@ static struct {
 	bool enabled;
 } GWidgetBaseBatch = {{{{0}}}};
 
+#include <stdio.h>
+
 void widgetbase_draw_cache_flush() {
 	const float checker_params[3] = {UI_ALPHA_CHECKER_DARK / 255.0f, UI_ALPHA_CHECKER_LIGHT / 255.0f, 8.0f};
 
@@ -885,7 +891,7 @@ void widgetbase_draw_cache_flush() {
 	}
 	else {
 		GPU_batch_program_set_builtin(batch, GPU_SHADER_2D_WIDGET_BASE_INST);
-		GPU_batch_uniform_4fv_array(batch, "parameters_inst", MAX_WIDGET_PARAMETERS * MAX_WIDGET_BASE_BATCH, (float (*)[4])GWidgetBaseBatch.params);
+		GPU_batch_uniform_4fv_array(batch, "parameters", MAX_WIDGET_PARAMETERS * MAX_WIDGET_BASE_BATCH, (float (*)[4])GWidgetBaseBatch.params);
 		GPU_batch_uniform_3fv(batch, "checkerColorAndSize", checker_params);
 		GPU_batch_draw_instance_range(batch, 0, GWidgetBaseBatch.count);
 	}
@@ -2553,6 +2559,10 @@ static WidgetType *widget_type(WidgetTypeEnum type) {
 			wt.draw = NULL;
 			wt.state = widget_state_label;
 			break;
+		case UI_WTYPE_NAME:
+			wt.wcol_theme = &theme->tui.wcol_text;
+			wt.draw = widget_textbut;
+			break;
 		case UI_WTYPE_EXEC:
 			wt.wcol_theme = &theme->tui.wcol_pulldown;
 			wt.custom = widget_roundbut_exec;
@@ -2677,10 +2687,13 @@ void ui_draw_but(const rContext *C, ARegion *region, const uiStyle *style, uiBut
 					but->draw |= UI_BUT_TEXT_NO_PADDING;
 				}
 			} break;
-			case UI_BTYPE_SEPR:
+			// case UI_BTYPE_SEPR:
 			case UI_BTYPE_SEPR_LINE: {
 				ui_draw_separator(&tui->wcol_menu_item, but, rect);
 			} break;
+			case UI_BTYPE_TEXT:
+				wt = widget_type(UI_WTYPE_NAME);
+				break;
 			case UI_BTYPE_MENU: {
 				wt = popover_widget_type(but, rect);
 			} break;
@@ -2762,12 +2775,12 @@ static void ui_draw_clip_tri(uiBlock *block, const rcti *rect, WidgetType *wt) {
 		draw_color[2] = ((float)color[2]) / 255.0f;
 		draw_color[3] = 1.0f;
 
-		// if (block->flag & UI_BLOCK_CLIPTOP) {
-		// 	draw_icon_tri(LIB_rcti_cent_x(rect), rect->ymax - 6, 't', draw_color);
-		// }
-		// if (block->flag & UI_BLOCK_CLIPBOTTOM) {
-		// 	draw_icon_tri(LIB_rcti_cent_x(rect), rect->ymin + 10, 'v', draw_color);
-		// }
+		if (block->flag & UI_BLOCK_CLIPTOP) {
+			draw_icon_tri(LIB_rcti_cent_x(rect), rect->ymax - 6, 't', draw_color);
+		}
+		if (block->flag & UI_BLOCK_CLIPBOTTOM) {
+			draw_icon_tri(LIB_rcti_cent_x(rect), rect->ymin + 10, 'v', draw_color);
+		}
 	}
 }
 

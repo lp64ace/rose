@@ -25,6 +25,8 @@
 
 #include "WM_api.h"
 
+#include "file_intern.h"
+
 /* -------------------------------------------------------------------- */
 /** \name SpaceFile SpaceType Methods
  * \{ */
@@ -79,15 +81,33 @@ ROSE_INLINE SpaceLink *file_create(const ScrArea *area) {
 }
 
 ROSE_INLINE void file_free(SpaceLink *link) {
+	SpaceFile *sfile = (SpaceFile*)link;
+
+	if (sfile->files) {
+		// TODO!
+	}
+
+	MEM_SAFE_FREE(sfile->params);
 }
 
 ROSE_INLINE void file_init(WindowManager *wm, ScrArea *area) {
 }
 
 ROSE_INLINE void file_refresh(const rContext *C, ScrArea *area) {
+	WindowManager *wm = CTX_wm_manager(C);
+	wmWindow *win = CTX_wm_window(C);
+	SpaceFile *sfile = CTX_wm_space_file(C);
+	FileSelectParams *params = ED_fileselect_ensure_active_params(sfile);
+
+	if (!sfile->files) {
+		// TODO!
+	}
 }
 
 ROSE_INLINE void file_exit(WindowManager *wm, ScrArea *area) {
+	SpaceFile *sfile = (SpaceFile *)area->spacedata.first;
+
+	ED_fileselect_exit(wm, sfile);
 }
 
 /** \} */
@@ -101,6 +121,21 @@ ROSE_INLINE void file_exit(WindowManager *wm, ScrArea *area) {
 /* -------------------------------------------------------------------- */
 /** \name File Execute Region Methods
  * \{ */
+
+static void file_execution_region_init(WindowManager *wm, ARegion *region) {
+	wmKeyMap *keymap;
+
+	ED_region_panels_init(wm, region);
+	region->v2d.keepzoom |= V2D_LOCKZOOM_X | V2D_LOCKZOOM_Y;
+
+	/* own keymap */
+	keymap = WM_keymap_ensure(wm->runtime->defaultconf, "File Browser", SPACE_FILE, RGN_TYPE_WINDOW);
+	// WM_event_add_keymap_handler_v2d_mask(&region->runtime->handlers, keymap);
+}
+
+static void file_execution_region_draw(const rContext *C, ARegion *region) {
+	ED_region_panels_do_draw(C, region);
+}
 
 /** \} */
 
@@ -133,7 +168,6 @@ void ED_spacetype_file() {
 		ARegionType *art = MEM_callocN(sizeof(ARegionType), "File::ARegionType::Main");
 		LIB_addtail(&st->regiontypes, art);
 		art->regionid = RGN_TYPE_WINDOW;
-		art->draw = ED_region_default_draw;
 		art->init = ED_region_default_init;
 		art->exit = ED_region_default_exit;
 		art->keymapflag = ED_KEYMAP_UI | ED_KEYMAP_VIEW2D;
@@ -153,17 +187,17 @@ void ED_spacetype_file() {
 		ARegionType *art = MEM_callocN(sizeof(ARegionType), "File::ARegionType::Execute");
 		LIB_addtail(&st->regiontypes, art);
 		art->regionid = RGN_TYPE_EXECUTE;
-		art->draw = ED_region_default_draw;
-		art->init = ED_region_default_init;
+		art->draw = file_execution_region_draw;
+		art->init = file_execution_region_init;
 		art->exit = ED_region_default_exit;
 		art->keymapflag = ED_KEYMAP_UI;
+		file_execute_region_panels_register(art);
 	}
 	// UI
 	{
 		ARegionType *art = MEM_callocN(sizeof(ARegionType), "File::ARegionType::UI");
 		LIB_addtail(&st->regiontypes, art);
 		art->regionid = RGN_TYPE_UI;
-		art->draw = ED_region_default_draw;
 		art->init = ED_region_default_init;
 		art->exit = ED_region_default_exit;
 		art->keymapflag = ED_KEYMAP_UI;
@@ -175,7 +209,6 @@ void ED_spacetype_file() {
 		art->regionid = RGN_TYPE_TOOLS;
 		art->prefsizex = 240;
 		art->prefsizey = 60;
-		art->draw = ED_region_default_draw;
 		art->init = ED_region_default_init;
 		art->exit = ED_region_default_exit;
 		art->keymapflag = ED_KEYMAP_UI;

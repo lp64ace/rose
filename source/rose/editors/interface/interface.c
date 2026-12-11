@@ -57,6 +57,8 @@ ROSE_INLINE uiStyle *ui_style_new(const char *name, int uifont, void *vmem) {
 	style->widget.shadow_alpha = 0.5f;
 	style->widget.shadow_color = 0.0f;
 
+	RFT_cache_flush_set_fn(widgetbase_draw_cache_flush);
+
 	return style;
 }
 
@@ -397,8 +399,9 @@ ROSE_STATIC uiBut *ui_def_but(uiBlock *block, uiButtonTypeWithPointerType descr,
 
 	but->position = -1;
 
-	if ((block->flag & UI_BLOCK_LOOP) && !ui_block_is_popover(block)) {
-		but->draw |= UI_BUT_TEXT_LEFT;
+	const bool text_left = ELEM(but->type, UI_BTYPE_MENU, UI_BTYPE_TEXT, UI_BTYPE_LABEL);
+	if ((block->flag & UI_BLOCK_LOOP) && !ui_block_is_popover(block) || text_left) {
+		but->draw |= (UI_BUT_TEXT_LEFT | UI_BUT_ICON_LEFT);
 	}
 
 	if (!ELEM(but->type, UI_BTYPE_BUT, UI_BTYPE_LABEL, UI_BTYPE_SEPR, UI_BTYPE_SEPR_LINE, UI_BTYPE_BUT_MENU, UI_BTYPE_PULLDOWN)) {
@@ -412,8 +415,101 @@ ROSE_STATIC uiBut *ui_def_but(uiBlock *block, uiButtonTypeWithPointerType descr,
 	return but;
 }
 
+ROSE_STATIC uiBut *ui_def_but_rna(uiBlock *block, int type, const char *str, int x, int y, int width, int height, PointerRNA *ptr, PropertyRNA *property, int index, float min, float max) {
+	ePropertyType proptype = RNA_property_type(property);
+	int icon = 0;
+	uiMenuCreateFunc func = NULL;
+
+	if ((proptype == PROP_ENUM) && ELEM(type, UI_BTYPE_MENU)) {
+		ROSE_assert_unreachable();
+	}
+	else {
+		if (!str || str[0] == '\0') {
+			str = RNA_property_name(property);
+		}
+	}
+
+	float step = -1.0f;
+	float precision = -1.0f;
+	if (proptype == PROP_INT) {
+		int hardmin, hardmax, softmin, softmax, int_step;
+
+		RNA_property_int_range(ptr, property, &hardmin, &hardmax);
+		RNA_property_int_ui_range(ptr, property, &softmin, &softmax, &int_step);
+
+		if (min == max) {
+			min = hardmin;
+			max = hardmax;
+		}
+		step = int_step;
+		precision = 0;
+	}
+	else if (proptype == PROP_FLOAT) {
+		float hardmin, hardmax, softmin, softmax;
+
+		RNA_property_float_range(ptr, property, &hardmin, &hardmax);
+		RNA_property_float_ui_range(ptr, property, &softmin, &softmax, &step, &precision);
+
+		if (min == max) {
+			min = hardmin;
+			max = hardmax;
+		}
+	}
+	else if (proptype == PROP_STRING) {
+		min = 0;
+		max = RNA_property_string_max_length(property);
+		/* NOTE: 'max' may be zero (code for dynamically resized array). */
+	}
+
+	uiBut *but = ui_def_but(block, BUTTP1(type), str, x, y, width, height, NULL, min ,max);
+
+	but->rna_pointer = *ptr;
+	but->rna_property = property;
+
+	if (RNA_property_array_check(but->rna_property)) {
+		but->rna_index = index;
+	}
+	else {
+		but->rna_index = 0;
+	}
+
+	if (icon) {
+		ui_but_icon(but, icon, UI_HAS_ICON);
+	}
+
+	if (type == UI_BTYPE_MENU) {
+		if (but->emboss == UI_EMBOSS_PULLDOWN) {
+			ui_but_submenu_enable(block, but);
+		}
+	}
+
+	if (func) {
+		but->menu_create_func = func;
+		but->poin = but;
+	}
+
+	return but;
+}
+
+ROSE_STATIC uiBut *ui_def_but_rna_propname(uiBlock *block, int type, const char *str, int x, int y, int width, int height, PointerRNA *ptr, const char *propname, int index, float min, float max) {
+	PropertyRNA *property = RNA_struct_find_property(ptr, propname);
+
+	uiBut *but = NULL;
+	if (property) {
+		but = ui_def_but_rna(block, type, str, x, y, width, height, ptr, property, index, min, max);
+	}
+	else {
+		but = ui_def_but(block, BUTTP1(type), str, x, y, width, height, NULL, min, max);
+		but->flag | UI_DISABLED;
+	}
+
+	return but;
+}
+
 uiBut *uiDefBut_RNA(uiBlock *block, int type, const char *str, int x, int y, int width, int height, PointerRNA *ptr, const char *propname, int index, float min, float max) {
-	return NULL;
+	uiBut *but = ui_def_but_rna_propname(block, type, str, x, y, width, height, ptr, propname, index, min, max);
+	ui_but_update(but, false);
+	return but;
 }
 
 uiBut *uiDefBut(uiBlock *block, uiButtonTypeWithPointerType descr, const char *str, int x, int y, int width, int height, void *pointer, float min, float max) {
@@ -1394,25 +1490,12 @@ void UI_block_draw(const rContext *C, uiBlock *block) {
 		ui_draw_menu_back(style, block, &rect);
 	}
 
-	if (block->panel) {
-		printf("Region [xmin : %d, xmax : %d, ymin : %d, ymax : %d]\n", region->winrct.xmin, region->winrct.xmax, region->winrct.ymin, region->winrct.ymax);
-		printf("Block \"%s\" [xmin : %d, xmax : %d, ymin : %d, ymax : %d]\n", block->name, rect.xmin, rect.xmax, rect.ymin, rect.ymax);
-	}
-
 	RFT_batch_draw_begin();
 	widgetbase_draw_cache_begin();
 
 	const int width = LIB_rctf_size_x(&block->rect), height = LIB_rctf_size_y(&block->rect);
 	LISTBASE_FOREACH(uiBut *, but, &block->buttons) {
 		ui_but_to_pixelrect(&rect, region, block, but);
-
-		// if (rect.xmax < 0 || region->sizey - rect.ymax < 0 || width < rect.xmin || height < region->sizey - rect.ymin) {
-		// 	continue;
-		// }
-
-		if (block->panel) {
-			printf("\tBut \"%s\" [xmin : %d, xmax : %d, ymin : %d, ymax : %d]\n", but->str, rect.xmin, rect.xmax, rect.ymin, rect.ymax);
-		}
 
 		if (rect.xmin < rect.xmax && rect.ymin < rect.ymax) {
 			ui_draw_but(C, region, style, but, &rect);
@@ -1689,6 +1772,18 @@ void UI_blocklist_update_window_matrix(rContext *C, ARegion *region) {
 	}
 }
 
+void UI_blocklist_draw_ex(rContext *C, ListBase *blocks) {
+	LISTBASE_FOREACH(uiBlock *, block, blocks) {
+		if (block->active) {
+			UI_block_draw(C, block);
+		}
+	}
+}
+
+void UI_blocklist_draw(rContext *C, ARegion *region) {
+	UI_blocklist_draw_ex(C, &region->uiblocks);
+}
+
 void UI_blocklist_free(rContext *C, ARegion *region) {
 	ListBase *lb = &region->uiblocks;
 	for (uiBlock *block; block = (uiBlock *)LIB_pophead(lb);) {
@@ -1697,17 +1792,6 @@ void UI_blocklist_free(rContext *C, ARegion *region) {
 	if (region->runtime.block_name_map != NULL) {
 		LIB_ghash_free(region->runtime.block_name_map, NULL, NULL);
 		region->runtime.block_name_map = NULL;
-	}
-}
-
-void UI_region_free_active_but_all(rContext *C, ARegion *region) {
-	LISTBASE_FOREACH(uiBlock *, block, &region->uiblocks) {
-		LISTBASE_FOREACH(uiBut *, but, &block->buttons) {
-			if (but->active == NULL) {
-				continue;
-			}
-			ui_but_active_free(C, but);
-		}
 	}
 }
 
@@ -1869,7 +1953,7 @@ static void ui_panels_size(ARegion *region, int *r_x, int *r_y) {
 			const int pa_sizey = get_panel_real_ofsy(panel);
 
 			sizex = ROSE_MAX(sizex, pa_sizex);
-			sizey = ROSE_MIN(sizey, pa_sizey);
+			sizey = ROSE_MAX(sizey, pa_sizey);
 			if (UI_panel_should_show_background(region, panel->type)) {
 				has_panel_with_background = true;
 			}

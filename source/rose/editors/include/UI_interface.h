@@ -178,6 +178,8 @@ void UI_block_region_set(struct uiBlock *block, struct ARegion *region);
 void UI_block_translate(struct uiBlock *block, float dx, float dy);
 
 void UI_blocklist_update_window_matrix(struct rContext *C, struct ARegion *region);
+void UI_blocklist_draw_ex(struct rContext *C, struct ListBase *blocks);
+void UI_blocklist_draw(struct rContext *C, struct ARegion *region);
 void UI_blocklist_free(struct rContext *C, struct ARegion *region);
 void UI_region_free_active_but_all(struct rContext *C, struct ARegion *region);
 void UI_blocklist_free_inactive(struct rContext *C, struct ARegion *region);
@@ -650,7 +652,7 @@ struct uiBlock *UI_layout_block(struct uiLayout *layout);
 void UI_block_layout_set_current(struct uiBlock *block, struct uiLayout *layout);
 void UI_block_layout_free(struct uiBlock *block);
 
-void UI_layout_seprator(struct uiLayout *layout, float factor, int type);
+void UI_layout_separator(struct uiLayout *layout, float factor, int type);
 
 void UI_layout_scale_x_set(struct uiLayout *layout, float scale);
 void UI_layout_scale_y_set(struct uiLayout *layout, float scale);
@@ -681,6 +683,7 @@ int ui_calc_float_precision(int precision, double value);
  * \{ */
 
 void UI_region_handlers_add(struct ListBase *handlers);
+void UI_screen_free_active_but_highlight(struct rContext *C, struct Screen *screen);
 
 /** \} */
 

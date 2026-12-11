@@ -1,10 +1,155 @@
 #include "KER_screen.h"
 
+#include "RNA_access.h"
+
+#include "KER_global.h"
+#include "KER_main.h"
+
+#include "LIB_string.h"
+#include "LIB_path_utils.h"
+#include "LIB_utildefines.h"
+
 #include "ED_screen.h"
 #include "ED_fileselect.h"
 
 #include "WM_api.h"
 #include "WM_window.h"
+
+ROSE_INLINE void fileselect_initialize_params_common(SpaceFile *sfile, FileSelectParams *params) {
+	const char *rosefile_path = KER_main_rosefile_path_from_global();
+
+	/* operator has no setting for this */
+	params->active_file = -1;
+
+	if (!params->dir[0]) {
+		if (rosefile_path[0] != '\0') {
+			LIB_path_split_dir_part(rosefile_path, params->dir, sizeof(params->dir));
+		}
+	}
+}
+
+/**
+ * If needed, create and return the file select parameters for the active browse mode.
+ */
+FileSelectParams *ED_fileselect_ensure_active_params(SpaceFile *sfile) {
+	FileSelectParams *params;
+	wmOperator *op = sfile->op;
+
+	const char *rosefile_path = KER_main_rosefile_path_from_global();
+
+	/* create new parameters if necessary */
+	if (!sfile->params) {
+	}
+
+	params = sfile->params;
+
+	/* set the parameters from the operator, if it exists */
+	if (op) {
+		PropertyRNA *property;
+		const bool is_files = (RNA_struct_find_property(op->ptr, "files") != NULL);
+		const bool is_filepath = (RNA_struct_find_property(op->ptr, "filepath") != NULL);
+		const bool is_filename = (RNA_struct_find_property(op->ptr, "filename") != NULL);
+		const bool is_directory = (RNA_struct_find_property(op->ptr, "directory") != NULL);
+		const bool is_relative_path = (RNA_struct_find_property(op->ptr, "relative_path") != NULL);
+
+		LIB_strcpy(params->title, sizeof(params->title), WM_operatortype_name(op->type, op->ptr));
+
+		if ((property = RNA_struct_find_property(op->ptr, "filemode"))) {
+			params->type = RNA_property_int_get(op->ptr, property);
+		}
+		else {
+			params->type = FILE_SPECIAL;
+		}
+
+		if (is_filepath && RNA_struct_property_is_set_ex(op->ptr, "filepath", false)) {
+			char filepath[FILE_MAX];
+			RNA_string_get(op->ptr, "filepath", filepath);
+			if (params->type == FILE_LOADLIB) {
+				LIB_strcpy(params->dir, sizeof(params->dir), filepath);
+				params->file[0] = '\0';
+			}
+			else {
+				LIB_path_split_dir_file(filepath, params->dir, sizeof(params->dir), params->file, sizeof(params->file));
+			}
+		}
+		else {
+			if (is_directory && RNA_struct_property_is_set_ex(op->ptr, "directory", false)) {
+				RNA_string_get(op->ptr, "directory", params->dir);
+				params->file[0] = '\0';
+			}
+
+			if (is_filename && RNA_struct_property_is_set_ex(op->ptr, "filename", false)) {
+				RNA_string_get(op->ptr, "filename", params->file);
+			}
+		}
+
+		if (params->dir[0]) {
+			LIB_path_absolute(params->dir, sizeof(params->dir), rosefile_path);
+			LIB_path_normalize_unc(params->dir, sizeof(params->dir));
+		}
+
+		params->flag = 0;
+		if (is_directory == true && is_filename == false && is_filepath == false && is_files == false) {
+			params->flag |= FILE_DIRSEL_ONLY;
+		}
+		if ((property = RNA_struct_find_property(op->ptr, "check_existing"))) {
+			params->flag |= RNA_property_boolean_get(op->ptr, property) ? FILE_CHECK_EXISTING : 0;
+		}
+
+		if (params->type == FILE_LOADLIB) {
+			ROSE_assert_unreachable();
+		}
+
+		if (is_relative_path) {
+			if ((property = RNA_struct_find_property(op->ptr, "relative_path"))) {
+				if (!RNA_property_is_set_ex(op->ptr, property, false)) {
+					RNA_property_boolean_set(op->ptr, property, true);
+				}
+			}
+		}
+	}
+
+	fileselect_initialize_params_common(sfile, params);
+
+	return params;
+}
+
+/**
+ * Get the file select parameters for the active browse mode.
+ */
+FileSelectParams *ED_fileselect_get_active_params(const SpaceFile *sfile) {
+	if (!sfile) {
+		/* Sometimes called in poll before space type was checked. */
+		return NULL;
+	}
+
+	return sfile->params;
+}
+
+FileSelectParams *ED_fileselect_get_file_params(const SpaceFile *sfile) {
+	if (!sfile) {
+		/* Sometimes called in poll before space type was checked. */
+		return NULL;
+	}
+
+	// ROSE_assert(sfile->browse_mode == FILE_BROWSE_MODE_FILES);
+
+	return sfile->params;
+}
+
+void ED_fileselect_exit(WindowManager *wm, SpaceFile *sfile) {
+	if (!sfile) {
+		return;
+	}
+	if (sfile->op) {
+		ED_fileselect_params_to_userdef(sfile);
+		sfile->op = NULL;
+	}
+
+	if (sfile->files) {
+		// TODO!
+	}
+}
 
 void ED_fileselect_set_params_from_userdef(SpaceFile *sfile) {
 	// TODO

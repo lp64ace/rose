@@ -23,8 +23,6 @@
 
 #include "interface_intern.h"
 
-void widgetbase_draw_cache_flush();
-
 static int roundboxtype = UI_CNR_ALL;
 
 void UI_draw_roundbox_corner_set(int type) {

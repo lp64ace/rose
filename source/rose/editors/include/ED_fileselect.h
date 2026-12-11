@@ -1,6 +1,7 @@
 #ifndef ED_FILESELECT_H
 #define ED_FILESELECT_H
 
+struct FileSelectParams;
 struct ScrArea;
 struct SpaceFile;
 struct wmOperator;
@@ -9,6 +10,18 @@ struct wmWindow;
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+/**
+ * If needed, create and return the file select parameters for the active browse mode.
+ */
+struct FileSelectParams *ED_fileselect_ensure_active_params(struct SpaceFile *sfile);
+/**
+ * Get the file select parameters for the active browse mode.
+ */
+struct FileSelectParams *ED_fileselect_get_active_params(const struct SpaceFile *sfile);
+struct FileSelectParams *ED_fileselect_get_file_params(const struct SpaceFile *sfile);
+
+void ED_fileselect_exit(struct WindowManager *wm, struct SpaceFile *sfile);
 
 void ED_fileselect_set_params_from_userdef(struct SpaceFile *sfile);
 /**

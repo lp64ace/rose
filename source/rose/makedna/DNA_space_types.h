@@ -88,6 +88,7 @@ typedef struct FileSelectParams {
 
 	int type;
 	int flag;
+	int active_file;
 } FileSelectParams;
 
 /** #FileSelectParams->flag */

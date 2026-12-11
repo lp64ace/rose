@@ -47,9 +47,17 @@ struct Screen *ED_screen_add(struct Main *main, const char *name, const struct r
 void ED_region_floating_init(struct ARegion *region);
 void ED_region_pixelspace(struct ARegion *region);
 
+void ED_region_clear(struct rContext *C, struct ARegion *region, const int colorid);
 void ED_region_exit(struct rContext *C, struct ARegion *region);
 void ED_region_do_layout(struct rContext *C, struct ARegion *region);
 void ED_region_do_draw(struct rContext *C, struct ARegion *region);
+void ED_region_panels_do_draw(struct rContext *C, struct ARegion *region);
+
+/**
+ * If the region has tag RGN_FLAG_INDICATE_OVERFLOW then draw
+ * a line or gradient on edges if there is content overflowing.
+ */
+void ED_region_draw_overflow_indication(const struct ScrArea *area, const struct ARegion *region, const struct rcti *mask);
 
 void ED_region_update_rect(struct ARegion *region);
 
@@ -62,7 +70,6 @@ void ED_region_header_draw(struct rContext *C, struct ARegion *region);
 
 void ED_region_default_init(struct WindowManager *wm, struct ARegion *region);
 void ED_region_default_exit(struct WindowManager *wm, struct ARegion *region);
-void ED_region_default_draw(struct rContext *C, struct ARegion *region);
 
 void ED_region_cursor_set(struct wmWindow *window, struct ScrArea *area, struct ARegion *region);
 
