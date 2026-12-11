@@ -553,7 +553,7 @@ void wm_window_update_animation_time(WindowManager *wm, wmWindow *window) {
 
 		ED_screen_areas_iter(window, screen, area) {
 			if (area->spacetype == SPACE_STATUSBAR) {
-				ED_area_tag_redraw(area);
+				ED_area_tag_redraw_no_rebuild(area);
 			}
 		}
 	}
@@ -633,7 +633,9 @@ static bool wm_draw_update_test_window(Main *main, rContext *C, WindowManager *w
 		 * \note If more than one window wants to be drawn we will ONLY allow
 		 * the windows that do not have the RGN_FLAG_ALWAYS_REDRAW reason to redraw!
 		 */
-		total_drawable_windows++;
+		if (wm_draw_update_test_window_internal(main, C, wm, win, false)) {
+			total_drawable_windows++;
+		}
 	}
 
 	if (total_drawable_windows > 1) {
