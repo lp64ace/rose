@@ -1,3 +1,5 @@
+#include "MEM_guardedalloc.h"
+
 #include "KER_screen.h"
 
 #include "RNA_access.h"
@@ -39,6 +41,8 @@ FileSelectParams *ED_fileselect_ensure_active_params(SpaceFile *sfile) {
 
 	/* create new parameters if necessary */
 	if (!sfile->params) {
+		sfile->params = (FileSelectParams *)MEM_callocN(sizeof(FileSelectParams), "FileSelectParams");
+		LIB_path_split_dir_file(rosefile_path, sfile->params->dir, sizeof(sfile->params->dir), sfile->params->file, sizeof(sfile->params->file));
 	}
 
 	params = sfile->params;

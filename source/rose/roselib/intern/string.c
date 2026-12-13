@@ -502,3 +502,49 @@ char *LIB_string_join_arrayN(const char **array, size_t length) {
 }
 
 /** \} */
+
+/* -------------------------------------------------------------------- */
+/** \name String Stripping
+ * \{ */
+
+void LIB_str_rstrip(char *str) {
+	for (size_t i = LIB_strlen(str) - 1; i + 1; i--) {
+		if (isspace(str[i])) {
+			str[i] = '\0';
+		}
+		else {
+			break;
+		}
+	}
+}
+
+size_t LIB_str_rstrip_float_zero(char *str, const char pad) {
+	char *p = strchr(str, '.');
+	size_t totstrip = 0;
+	if (p) {
+		char *end_p;
+		p++;
+		end_p = p + (LIB_strlen(p) - 1);
+		if (end_p > p) {
+			while (end_p != p && *end_p == '0') {
+				*end_p = pad;
+				end_p--;
+				totstrip++;
+			}
+		}
+	}
+
+	return totstrip;
+}
+
+size_t LIB_str_rstrip_digits(char *str) {
+	size_t totstrip = 0;
+	size_t str_len = LIB_strlen(str);
+	while (str_len > 0 && isdigit(str[--str_len])) {
+		str[str_len] = '\0';
+		totstrip++;
+	}
+	return totstrip;
+}
+
+/** \} */

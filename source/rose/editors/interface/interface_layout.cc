@@ -222,7 +222,7 @@ void UI_block_layout_free(uiBlock *block) {
 void UI_layout_separator(struct uiLayout *layout, float factor, int type) {
 	uiBlock *block = UI_layout_block(layout);
 	const bool is_menu = ui_block_is_menu(block);
-	const int space = (is_menu) ? 6 * factor : 3 * factor;
+	const int space = ROSE_MAX(1, (is_menu) ? 6 * factor : 3 * factor);
 	bool is_vertical_bar = (layout->w == 0);
 	UI_block_layout_set_current(block, layout);
 	uiBut *but = uiDefBut(block, BUTTP1(type), "", 0, 0, space, space, NULL, 0.0f, 0.0f);

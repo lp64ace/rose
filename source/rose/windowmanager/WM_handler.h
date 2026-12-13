@@ -112,8 +112,9 @@ enum {
 enum {
 	/** Handler tagged to be freed. */
 	WM_HANDLER_DO_FREE = 1 << 0,
+	WM_HANDLER_DO_DBL_CLICK = 1 << 1,
 	/** After this handler all others are ignored. */
-	WM_HANDLER_BLOCKING = 1 << 1,
+	WM_HANDLER_BLOCKING = 1 << 2,
 };
 
 typedef int (*wmUIHandlerFunc)(struct rContext *C, const struct wmEvent *event, void *userdata);

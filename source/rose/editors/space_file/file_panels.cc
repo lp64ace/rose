@@ -39,7 +39,7 @@ ROSE_INLINE void file_panel_execution_cancel_button(uiLayout *layout) {
 	if ((block = UI_layout_block(row))) {
 		UI_layout_scale_x_set(row, 0.8f);
 
-		wmOperatorType *ot = WM_operatortype_find("FILE_OT_cancel", true);
+		wmOperatorType *ot = WM_operatortype_find("FILE_OT_cancel", false);
 
 		uiBut *but = uiDefBut(block, BUTTP1(UI_BTYPE_BUT), "Cancel", 0, 0, 5 * UI_UNIT_X, UI_UNIT_Y, NULL, 0, 0);
 		UI_but_op_set(but, ot);
@@ -53,7 +53,7 @@ ROSE_INLINE void file_panel_execution_execute_button(uiLayout *layout, const cha
 	if ((block = UI_layout_block(row))) {
 		UI_layout_scale_x_set(row, 0.8f);
 
-		wmOperatorType *ot = WM_operatortype_find("FILE_OT_execute", true);
+		wmOperatorType *ot = WM_operatortype_find("FILE_OT_execute", false);
 
 		uiBut *but = uiDefBut(block, BUTTP1(UI_BTYPE_BUT), name, 0, 0, 5 * UI_UNIT_X, UI_UNIT_Y, NULL, 0, 0);
 		UI_but_op_set(but, ot);
@@ -76,7 +76,7 @@ ROSE_INLINE void file_panel_execution_buttons_draw(const rContext *C, Panel *pan
 
 		uiLayout *row;
 		if ((row = UI_layout_row(col, BORDERPADDING))) {
-			but = uiDefBut_RNA(block, UI_BTYPE_TEXT, NULL, 0, 0, 0, UI_UNIT_Y, &ptr, "filename", 0, 0, 0);
+			but = uiDefBut_RNA(block, UI_BTYPE_TEXT, "", 0, 0, 0, UI_UNIT_Y, &ptr, "filename", 0, 0, 0);
 
 			uiLayout *subrow;
 			if ((subrow = UI_layout_row(row, BORDERPADDING))) {

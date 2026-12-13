@@ -351,6 +351,7 @@ typedef struct uiBut {
 	char str[UI_MAX_DRAW_STR];
 	char strdata[UI_MAX_DRAW_STR];
 	char drawstr[UI_MAX_DRAW_STR];
+	char *rename_orig;
 	char *placeholder;
 
 	/* Block relative coords. */

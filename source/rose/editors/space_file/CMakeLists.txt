@@ -23,6 +23,7 @@ set(INC_SYS
 
 set(SRC
 	file_intern.h
+	file_ops.cc
 	file_panels.cc
 	filesel.cc
 	space_file.c

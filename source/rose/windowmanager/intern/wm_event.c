@@ -759,6 +759,12 @@ static eHandlerActionFlag wm_handler_fileselect_do(rContext *C, ListBase *handle
 			ROSE_assert(!CTX_wm_area(C) || (CTX_wm_area(C) == handler->context.area));
 			ROSE_assert(!CTX_wm_region(C) || (CTX_wm_region(C) == handler->context.region));
 
+			ScrArea *handler_area = CTX_wm_area(C);
+			/* Make sure new context area is ready, the operator callback may operate on it. */
+			if (handler_area) {
+				ED_area_do_refresh(C, handler_area);
+			}
+
 			/* Needed for #UI_popup_menu_reports. */
 
 			if (val == EVT_FILESELECT_EXEC) {
@@ -794,6 +800,16 @@ static eHandlerActionFlag wm_handler_fileselect_do(rContext *C, ListBase *handle
 ROSE_INLINE eHandlerActionFlag wm_handler_ui_call(rContext *C, wmEventHandler_UI *handler, wmEvent *event) {
 	ScrArea *area = CTX_wm_area(C);
 	ARegion *region = CTX_wm_region(C);
+
+	/* UI code doesn't handle return values - it just always returns break.
+	 * to make the #DBL_CLICK conversion work, we just don't send this to UI, except mouse clicks. */
+	if (((handler->head.flag & WM_HANDLER_DO_DBL_CLICK) == 0) && !ISMOUSE_BUTTON(event->type) && (event->value == KM_DBL_CLICK)) {
+		return WM_HANDLER_CONTINUE;
+	}
+
+	if (event->type == EVT_FILESELECT) {
+		return WM_HANDLER_CONTINUE;
+	}
 
 	if (handler->context.area) {
 		CTX_wm_area_set(C, handler->context.area);
@@ -1107,6 +1123,22 @@ void wm_event_do_depsgraph(rContext *C, bool force_visible_tag) {
 }
 
 void wm_event_do_refresh_wm_and_depsgraph(rContext *C) {
+	WindowManager *wm = CTX_wm_manager(C);
+
+	LISTBASE_FOREACH(wmWindow *, window, &wm->windows) {
+		const Screen *screen = WM_window_get_active_screen(window);
+
+		CTX_wm_window_set(C, window);
+		LISTBASE_FOREACH(ScrArea *, area, &screen->areabase) {
+			if (area->flag & AREA_FLAG_REFRESH) {
+				CTX_wm_area_set(C, area);
+				ED_area_do_refresh(C, area);
+				CTX_wm_area_set(C, NULL);
+			}
+		}
+		CTX_wm_window_set(C, NULL);
+	}
+
 	wm_event_do_depsgraph(C, false);
 }
 

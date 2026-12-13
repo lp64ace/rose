@@ -155,6 +155,7 @@ int LIB_path_normalize(char *path);
  * \return true when `path` end with `ext` (case insensitive).
  */
 bool LIB_path_extension_check(const char *path, const char *ext);
+const char *LIB_path_extension_or_end(const char *path);
 
 /** \} */
 
@@ -244,6 +245,31 @@ ROSE_INLINE size_t _LIB_path_join_9(_ROSE_PATH_JOIN_ARGS_7) {
 #undef _ROSE_PATH_JOIN_ARGS_5
 #undef _ROSE_PATH_JOIN_ARGS_6
 #undef _ROSE_PATH_JOIN_ARGS_7
+
+/** \} */
+
+/* -------------------------------------------------------------------- */
+/** \name Rose Specific Frame Sequence Encode/Decode
+ * \{ */
+
+/**
+ * Returns in area pointed to by `path` a string of the form `<head><pic><tail>`,
+ * where pic is formatted as `numlen` digits with leading zeroes.
+ */
+void LIB_path_sequence_encode(char *path, size_t path_maxncpy, const char *head, const char *tail, unsigned short numlen, int pic);
+
+/**
+ * Looks for a sequence of decimal digits in `path`, preceding any filename extension,
+ * returning the integer value if found, or 0 if not.
+ *
+ * \param path: String to scan.
+ * \param head: Optional area to return copy of part of `path` prior to digits,
+ * or before dot if no digits.
+ * \param tail: Optional area to return copy of part of `path` following digits,
+ * or from dot if no digits.
+ * \param r_digits_len: Optional to return number of digits found.
+ */
+int LIB_path_sequence_decode(const char *path, char *head, size_t head_maxncpy, char *tail, size_t tail_maxncpy, unsigned short *r_digits_len);
 
 /** \} */
 

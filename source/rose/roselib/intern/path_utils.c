@@ -669,6 +669,37 @@ bool LIB_path_extension_check(const char *path, const char *ext) {
 	return path_extension_check_ex(path, LIB_strlen(path), ext, LIB_strlen(ext));
 }
 
+const char *LIB_path_extension_or_end(const char *filepath) {
+	const char *ext = NULL;
+	bool has_non_ext = false;
+	const char *c = filepath;
+	for (; *c; c++) {
+		switch (*c) {
+			case '.': {
+				if (has_non_ext) {
+					ext = c;
+				}
+				break;
+			}
+			case SEP:
+			case ALTSEP: {
+				ext = NULL;
+				has_non_ext = false;
+				break;
+			}
+			default: {
+				has_non_ext = true;
+				break;
+			}
+		}
+	}
+	if (ext) {
+		return ext;
+	}
+	ROSE_assert(*c == '\0');
+	return c;
+}
+
 /** \} */
 
 /* -------------------------------------------------------------------- */
@@ -824,6 +855,73 @@ size_t LIB_path_join_array(char *dst, const size_t maxncpy, const char *paths[],
 	dst[offset] = '\0';
 
 	return offset;
+}
+
+/** \} */
+
+/* -------------------------------------------------------------------- */
+/** \name Rose Specific Frame Sequence Encode/Decode
+ * \{ */
+
+void LIB_path_sequence_encode(char *path, size_t maxncpy, const char *head, const char *tail, unsigned short numlen, int pic) {
+	LIB_strnformat(path, maxncpy, "%s%.*d%s", head, numlen, ROSE_MAX(0, pic), tail);
+}
+
+int LIB_path_sequence_decode(const char *path, char *head, size_t head_maxncpy, char *tail, size_t tail_maxncpy, unsigned short *r_digits_len) {
+	uint nums = 0, nume = 0;
+	int i;
+	bool found_digit = false;
+	const char *const lslash = LIB_path_slash_rfind(path);
+	const char *const extension = LIB_path_extension_or_end(lslash ? lslash : path);
+	const uint lslash_len = lslash != NULL ? (uint)(lslash - path) : 0;
+	const uint name_end = (uint)(extension - path);
+
+	for (i = name_end - 1; i >= lslash_len; i--) {
+		if (isdigit(path[i])) {
+			if (found_digit) {
+				nums = i;
+			}
+			else {
+				nume = i;
+				nums = i;
+				found_digit = true;
+			}
+		}
+		else {
+			if (found_digit) {
+				break;
+			}
+		}
+	}
+
+	if (found_digit) {
+		const long long int ret = strtoll(&(path[nums]), NULL, 10);
+		if (ret >= INT_MIN && ret <= INT_MAX) {
+			if (tail) {
+				LIB_strcpy(tail, tail_maxncpy, & path[nume + 1]);
+			}
+			if (head) {
+				LIB_strcpy(head, ROSE_MIN(head_maxncpy, nums + 1), path);
+			}
+			if (r_digits_len) {
+				*r_digits_len = nume - nums + 1;
+			}
+			return ret;
+		}
+	}
+
+	if (tail) {
+		LIB_strcpy(tail, tail_maxncpy, path + name_end);
+	}
+	if (head) {
+		/* Name_end points to last character of head,
+		 * make it +1 so null-terminator is nicely placed. */
+		LIB_strcpy(head, ROSE_MIN(head_maxncpy, name_end + 1), path);
+	}
+	if (r_digits_len) {
+		*r_digits_len = 0;
+	}
+	return 0;
 }
 
 /** \} */

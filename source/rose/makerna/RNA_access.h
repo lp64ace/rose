@@ -191,6 +191,7 @@ void RNA_property_enum_set(struct PointerRNA *ptr, struct PropertyRNA *prop, int
 int RNA_property_enum_get_default(struct PointerRNA *ptr, struct PropertyRNA *prop);
 void RNA_property_enum_items(struct rContext *C, struct PointerRNA *ptr, struct PropertyRNA *prop, const EnumPropertyItem **r_item, int *r_total, bool *r_free);
 
+bool RNA_property_enum_name(struct rContext *C, struct PointerRNA *ptr, struct PropertyRNA *prop, const int value, const char **r_name);
 bool RNA_property_enum_item_from_value_get(struct rContext *C, struct PointerRNA *ptr, struct PropertyRNA *prop, const int value, EnumPropertyItem *r_item);
 
 int RNA_enum_from_value(const EnumPropertyItem *item, int value);
@@ -198,8 +199,11 @@ int RNA_enum_from_value(const EnumPropertyItem *item, int value);
 int RNA_enum_get(struct PointerRNA *ptr, const char *name);
 void RNA_enum_set(struct PointerRNA *ptr, const char *name, int value);
 
+bool RNA_enum_name(const EnumPropertyItem *item, const int value, const char **r_name);
+
 /* string */
 
+char *RNA_property_string_get_alloc(struct PointerRNA *ptr, struct PropertyRNA *property, char *buffer, size_t maxlen, int *r_length);
 void RNA_property_string_get(struct PointerRNA *ptr, struct PropertyRNA *property, char *value);
 void RNA_property_string_set(struct PointerRNA *ptr, struct PropertyRNA *property, const char *value);
 int RNA_property_string_length(struct PointerRNA *ptr, struct PropertyRNA *property);
@@ -271,6 +275,7 @@ struct IDProperty *RNA_struct_idprops(struct PointerRNA *ptr, bool create);
 
 const char *RNA_struct_identifier(const struct StructRNA *type);
 const char *RNA_struct_name(const struct StructRNA *type);
+char *RNA_struct_name_get_alloc(struct PointerRNA *ptr, char *fixedbuf, size_t fixedlen, int *r_length);
 
 bool RNA_struct_property_is_set_ex(struct PointerRNA *ptr, const char *identifier, bool use_ghost);
 bool RNA_struct_property_is_set(struct PointerRNA *ptr, const char *identifier);

@@ -1537,6 +1537,7 @@ static void widget_draw_text(const uiFontStyle *fs, const uiWidgetColors *wcol, 
 			LISTBASE_FOREACH (BoundsRFT *, bounds, &boxes) {
 				immRectf(pos, rect->xmin + bounds->min, rect->ymin + PIXELSIZE, ROSE_MIN(rect->xmin + bounds->max, rect->xmax - 2), rect->ymax - PIXELSIZE);
 			}
+			LIB_freelistN(&boxes);
 			immUnbindProgram();
 			GPU_blend(GPU_BLEND_NONE);
 		}

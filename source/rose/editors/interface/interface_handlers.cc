@@ -19,6 +19,7 @@
 #include "LIB_math_base.h"
 #include "LIB_math_vector.h"
 #include "LIB_rect.h"
+#include "LIB_path_utils.h"
 #include "LIB_string.h"
 #include "LIB_string_utf.h"
 #include "LIB_utildefines.h"
@@ -77,17 +78,20 @@ enum MenuScrollType {
  */
 struct TextEdit {
 	/** The currently displayed/edited string, use 'ui_textedit_string_set' to assign new strings. */
-	char *edit_string = nullptr;
+	char *edit_string = NULL;
 	/* Maximum string size the button accepts, and as such the maximum size for #edit_string
 	 * (including terminator). */
 	int max_string_size = 0;
 	/* Allow reallocating #edit_string and using #max_string_size to track alloc size (maxlen + 1) */
 	bool is_str_dynamic = false;
-	char *original_string = nullptr;
+	char *original_string = NULL;
 
 	/* Button text selection:
 	 * extension direction, selextend, inside ui_do_but_TEX */
 	int sel_pos_init = 0;
+
+	/* Text field undo. */
+	struct uiUndoStack_Text *undo_stack_text;
 };
 
 struct uiHandleButtonData {
@@ -138,8 +142,6 @@ struct uiHandleButtonData {
 	int selini;
 
 	TextEdit text_edit;
-
-	struct uiUndoStack_Text *undo_stack;
 
 	/* post activate */
 	eButtonActivateType post_type;
@@ -310,6 +312,36 @@ ROSE_INLINE void ui_apply_but_BLOCK(rContext *C, uiBut *but, uiHandleButtonData 
 	data->applied = true;
 }
 
+ROSE_STATIC void ui_apply_but_TEXT(rContext *C, uiBut *but, uiHandleButtonData *data) {
+	if (!data->text_edit.edit_string) {
+		return;
+	}
+
+	ui_but_string_set(C, but, data->text_edit.edit_string);
+	ui_but_update(but, true);
+
+	/* only if there are afterfuncs, otherwise 'renam_orig' isn't freed */
+	if (ui_afterfunc_check(but->block, but)) {
+		/* give butfunc a copy of the original text too.
+		 * feature used for bone renaming, channels, etc.
+		 * afterfunc frees rename_orig */
+		if (data->text_edit.original_string && (but->flag & UI_TEXTEDIT_UPDATE)) {
+			/* In this case, we need to keep `original_string` available,
+			 * to restore real org string in case we cancel after having typed something already. */
+			but->rename_orig = LIB_strdupN(data->text_edit.original_string);
+		}
+		else {
+			but->rename_orig = data->text_edit.original_string;
+			data->text_edit.original_string = NULL;
+		}
+	}
+
+	ui_apply_but_func(C, but);
+
+	data->retval = but->retval;
+	data->applied = true;
+}
+
 ROSE_STATIC void ui_apply_but(rContext *C, uiBlock *block, uiBut *but, uiHandleButtonData *data, const bool interactive) {
 	const int type = but->type;
 
@@ -362,6 +394,763 @@ ROSE_STATIC void ui_apply_but(rContext *C, uiBlock *block, uiBut *but, uiHandleB
 /** \} */
 
 /* -------------------------------------------------------------------- */
+/** \name Button Text Selection/Editing
+ * \{ */
+
+static void ui_textedit_string_set(uiBut *but, TextEdit &text_edit, const char *str);
+
+void button_set_string_interactive(rContext *C, uiBut *but, const char *value) {
+	/* Caller should check. */
+	ROSE_assert((but->flag & UI_DISABLED) == 0);
+
+	button_activate_state(C, but, BUTTON_STATE_TEXT_EDITING);
+	ui_textedit_string_set(but, but->active->text_edit, value);
+	button_activate_state(C, but, BUTTON_STATE_EXIT);
+}
+
+void button_active_string_clear_and_exit(rContext *C, uiBut *but) {
+	if (!but->active) {
+		return;
+	}
+
+	/* most likely NULL, but let's check, and give it temp zero string */
+	if (!but->active->text_edit.edit_string) {
+		but->active->text_edit.edit_string = (char *)MEM_callocN(1, "temp str");
+	}
+	but->active->text_edit.edit_string[0] = '\0';
+
+	ui_apply_but_TEXT(C, but, but->active);
+	button_activate_state(C, but, BUTTON_STATE_EXIT);
+}
+
+static void ui_textedit_string_ensure_max_length(uiBut *but, TextEdit &text_edit, int str_maxncpy) {
+	ROSE_assert(text_edit.is_str_dynamic);
+	ROSE_assert(text_edit.edit_string == but->editstr);
+
+	if (str_maxncpy > text_edit.max_string_size) {
+		text_edit.edit_string = but->editstr = static_cast<char *>(MEM_reallocN(text_edit.edit_string, sizeof(char) * str_maxncpy));
+		text_edit.max_string_size = str_maxncpy;
+	}
+}
+
+static void ui_textedit_string_set(uiBut *but, TextEdit &text_edit, const char *str) {
+	if (text_edit.is_str_dynamic) {
+		ui_textedit_string_ensure_max_length(but, text_edit, strlen(str) + 1);
+	}
+
+	LIB_strcpy(text_edit.edit_string, text_edit.max_string_size, str);
+}
+
+static bool ui_textedit_delete_selection(uiBut *but, TextEdit &text_edit) {
+	char *str = text_edit.edit_string;
+	const int len = strlen(str);
+	bool changed = false;
+	if (but->selection_start != but->selection_end && len) {
+		memmove(str + but->selection_start, str + but->selection_end, (len - but->selection_end) + 1);
+		changed = true;
+	}
+
+	if (but->offset > but->selection_start) {
+		/* Decrease the offset by the amount of the selection that is hidden. Without
+		 * this adjustment, pasting text that doesn't fit in the text field would leave
+		 * the pasted text scrolled out of the view (to the left), see: #134491. */
+		but->offset -= (but->offset - but->selection_start);
+	}
+
+	but->position = but->selection_end = but->selection_start;
+	return changed;
+}
+
+/**
+ * \param x: Screen space cursor location - #wmEvent.x
+ *
+ * \note `but->block->aspect` is used here, so drawing button style is getting scaled too.
+ */
+static void ui_textedit_set_cursor_pos(uiBut *but, const ARegion *region, const float x) {
+	/* XXX pass on as arg. */
+	uiFontStyle fstyle = UI_style_get()->widget;
+	const float aspect = but->block->aspect;
+
+	float startx = but->rect.xmin;
+	float starty_dummy = 0.0f;
+	/* treat 'str_last' as null terminator for str, no need to modify in-place */
+	const char *str = but->editstr, *str_last;
+
+	ui_block_to_window_fl(region, but->block, &startx, &starty_dummy);
+
+	if (ELEM(but->type, UI_BTYPE_TEXT)) {
+		if (but->flag & UI_HAS_ICON) {
+			startx += ICON_DEFAULT_WIDTH / aspect;
+		}
+	}
+	startx -= PIXELSIZE / aspect;
+	if (!(but->draw & UI_BUT_TEXT_NO_PADDING)) {
+		startx += UI_TEXT_MARGIN_X * UI_UNIT_X / aspect;
+	}
+
+	/* mouse dragged outside the widget to the left */
+	if (x < startx) {
+		int i = but->offset;
+
+		str_last = &str[but->offset];
+
+		while (i > 0) {
+			if (LIB_str_cursor_step_prev_utf8(str, but->offset, &i)) {
+				/* 0.25 == scale factor for less sensitivity */
+				if (RFT_width(fstyle.fontid, str + i, (str_last - str) - i) > (startx - x) * 0.25f) {
+					break;
+				}
+			}
+			else {
+				break; /* unlikely but possible */
+			}
+		}
+		but->offset = i;
+		but->position = but->offset;
+	}
+	/* mouse inside the widget, mouse coords mapped in widget space */
+	else {
+		but->position = but->offset + RFT_str_offset_from_cursor_position(fstyle.fontid, str + but->offset, strlen(str + but->offset), int(x - startx));
+	}
+}
+
+static void ui_textedit_set_cursor_select(uiBut *but, uiHandleButtonData *data, const float x) {
+	ui_textedit_set_cursor_pos(but, data->region, x);
+
+	but->selection_start = but->position;
+	but->selection_end = data->text_edit.sel_pos_init;
+	if (but->selection_end < but->selection_start) {
+		SWAP(int, but->selection_start, but->selection_end);
+	}
+
+	ui_but_update(but, false);
+}
+
+/**
+ * This is used for both UTF8 and ASCII.
+ *
+ * For unicode buttons, \a buf is treated as unicode.
+ */
+static bool ui_textedit_insert_buf(uiBut *but, TextEdit &text_edit, const char *buf, int buf_len) {
+	int len = strlen(text_edit.edit_string);
+	const int str_maxncpy_new = len - (but->selection_end - but->selection_start) + 1;
+	bool changed = false;
+
+	if (text_edit.is_str_dynamic) {
+		ui_textedit_string_ensure_max_length(but, text_edit, str_maxncpy_new + buf_len);
+	}
+
+	if (str_maxncpy_new <= text_edit.max_string_size) {
+		char *str = text_edit.edit_string;
+		size_t step = buf_len;
+
+		/* type over the current selection */
+		if ((but->selection_end - but->selection_start) > 0) {
+			changed = ui_textedit_delete_selection(but, text_edit);
+			len = strlen(str);
+		}
+
+		if ((len + step >= text_edit.max_string_size) && (text_edit.max_string_size - (len + 1) > 0)) {
+			step = text_edit.max_string_size - (len + 1);
+		}
+
+		if (step && (len + step < text_edit.max_string_size)) {
+			memmove(&str[but->position + step], &str[but->position], (len + 1) - but->position);
+			memcpy(&str[but->position], buf, step * sizeof(char));
+			but->position += step;
+			changed = true;
+		}
+	}
+
+	return changed;
+}
+
+static void ui_textedit_move(uiBut *but, TextEdit &text_edit, eStrCursorJumpDirection direction, const bool select, eStrCursorJumpType jump) {
+	const char *str = text_edit.edit_string;
+	const int len = strlen(str);
+	const int pos_prev = but->position;
+	const bool has_sel = (but->selection_end - but->selection_start) > 0;
+
+	ui_but_update(but, false);
+
+	/* special case, quit selection and set cursor */
+	if (has_sel && !select) {
+		if (jump == STRCUR_JUMP_ALL) {
+			but->selection_start = but->selection_end = but->position = direction ? len : 0;
+		}
+		else {
+			if (direction) {
+				but->selection_start = but->position = but->selection_end;
+			}
+			else {
+				but->position = but->selection_end = but->selection_start;
+			}
+		}
+		text_edit.sel_pos_init = but->position;
+	}
+	else {
+		int pos_i = but->position;
+		LIB_str_cursor_step_utf8(str, len, &pos_i, direction, jump, true);
+		but->position = pos_i;
+
+		if (select) {
+			if (has_sel == false) {
+				/* Holding shift but with no previous selection. */
+				but->selection_start = but->position;
+				but->selection_end = pos_prev;
+			}
+			else if (but->selection_start == pos_prev) {
+				/* Previous selection, extending start position. */
+				but->selection_start = but->position;
+			}
+			else {
+				/* Previous selection, extending end position. */
+				but->selection_end = but->position;
+			}
+		}
+		if (but->selection_end < but->selection_start) {
+			SWAP(int, but->selection_start, but->selection_end);
+		}
+	}
+}
+
+static bool ui_textedit_delete(uiBut *but, TextEdit &text_edit, eStrCursorJumpDirection direction, eStrCursorJumpType jump) {
+	char *str = text_edit.edit_string;
+	const int len = strlen(str);
+
+	bool changed = false;
+
+	if (jump == STRCUR_JUMP_ALL) {
+		if (len) {
+			changed = true;
+		}
+		str[0] = '\0';
+		but->position = 0;
+	}
+	else if (direction) { /* delete */
+		if ((but->selection_end - but->selection_start) > 0) {
+			changed = ui_textedit_delete_selection(but, text_edit);
+		}
+		else if (but->position >= 0 && but->position < len) {
+			int pos = but->position;
+			int step;
+			LIB_str_cursor_step_utf8(str, len, &pos, direction, jump, true);
+			step = pos - but->position;
+			memmove(&str[but->position], &str[but->position + step], (len + 1) - (but->position + step));
+			changed = true;
+		}
+	}
+	else { /* backspace */
+		if (len != 0) {
+			if ((but->selection_end - but->selection_start) > 0) {
+				changed = ui_textedit_delete_selection(but, text_edit);
+			}
+			else if (but->position > 0) {
+				int pos = but->position;
+				int step;
+
+				LIB_str_cursor_step_utf8(str, len, &pos, direction, jump, true);
+				step = but->position - pos;
+				memmove(&str[but->position - step], &str[but->position], (len + 1) - but->position);
+				but->position -= step;
+				changed = true;
+			}
+		}
+	}
+
+	return changed;
+}
+
+static int ui_textedit_autocomplete(rContext *C, uiBut *but, uiHandleButtonData *data) {
+	char *str = data->text_edit.edit_string;
+
+	int changed = false; // ...
+
+	but->position = LIB_strlen(str);
+	but->selection_start = but->selection_end = but->position;
+
+	return changed;
+}
+
+/* mode for ui_textedit_copypaste() */
+enum {
+	UI_TEXTEDIT_PASTE = 1,
+	UI_TEXTEDIT_COPY,
+	UI_TEXTEDIT_CUT,
+};
+
+static bool ui_textedit_copypaste(rContext *C, uiBut *but, TextEdit &text_edit, const int mode) {
+	bool changed = false;
+
+	/* paste */
+	if (mode == UI_TEXTEDIT_PASTE) {
+		/* extract the first line from the clipboard */
+		unsigned int buf_len;
+		char *pbuf = WM_clipboard_text_get_firstline(C, false, &buf_len);
+
+		if (pbuf) {
+			ui_textedit_insert_buf(but, text_edit, pbuf, buf_len);
+
+			changed = true;
+
+			MEM_freeN(pbuf);
+		}
+	}
+	/* cut & copy */
+	else if (ELEM(mode, UI_TEXTEDIT_COPY, UI_TEXTEDIT_CUT)) {
+		/* copy the contents to the copypaste buffer */
+		const int sellen = but->selection_start - but->selection_end;
+		char *buf = (char *)MEM_mallocN((sellen + 1), "ui_textedit_copypaste");
+
+		memcpy(buf, text_edit.edit_string + but->selection_start, sellen);
+		buf[sellen] = '\0';
+
+		WM_clipboard_text_set(C, buf, false);
+		MEM_freeN(buf);
+
+		/* for cut only, delete the selection afterwards */
+		if (mode == UI_TEXTEDIT_CUT) {
+			if ((but->selection_end - but->selection_start) > 0) {
+				changed = ui_textedit_delete_selection(but, text_edit);
+			}
+		}
+	}
+
+	return changed;
+}
+
+ROSE_STATIC void ui_textedit_begin(rContext *C, uiBut *but, uiHandleButtonData *data) {
+	TextEdit &text_edit = data->text_edit;
+	wmWindow *win = data->window;
+	const bool is_num_but = false; // FIX ME!
+	bool no_zero_strip = false;
+
+	MEM_SAFE_FREE(text_edit.edit_string);
+
+	/* retrieve string */
+	text_edit.max_string_size = ui_but_string_get_maxncpy(but);
+	if (text_edit.max_string_size != 0) {
+		text_edit.edit_string = (char *)MEM_callocN(text_edit.max_string_size, "textedit str");
+		/* We do not want to truncate precision to default here, it's nice to show value,
+		 * not to edit it - way too much precision is lost then. */
+		ui_but_string_get_ex(but, text_edit.edit_string, text_edit.max_string_size, 6, true, &no_zero_strip);
+	}
+	else {
+		text_edit.is_str_dynamic = true;
+		text_edit.edit_string = ui_but_string_get_dynamic(but, &text_edit.max_string_size);
+	}
+
+	if (ui_but_is_float(but) && !ui_but_is_unit(but) && !no_zero_strip) {
+		LIB_str_rstrip_float_zero(text_edit.edit_string, '\0');
+	}
+
+	if (is_num_but) {
+		ROSE_assert(text_edit.is_str_dynamic == false);
+		ROSE_assert_unreachable(); // FIX ME!
+	}
+
+	/* won't change from now on */
+	const size_t len = LIB_strlen(text_edit.edit_string);
+
+	text_edit.original_string = LIB_strndupN(text_edit.edit_string, len);
+	text_edit.sel_pos_init = 0;
+
+	/* set cursor pos to the end of the text */
+	but->editstr = text_edit.edit_string;
+	but->position = len;
+	if (but->flag_ex & UI_FLAG_ACTIVATE_ON_INIT_NO_SELECT) {
+		but->selection_start = len;
+	}
+	else {
+		but->selection_start = 0;
+	}
+	but->selection_end = len;
+
+	/* Initialize undo history tracking. */
+	text_edit.undo_stack_text = ui_textedit_undo_stack_create();
+	ui_textedit_undo_push(text_edit.undo_stack_text, but->editstr, but->position);
+
+	/* reset alert flag (avoid confusion, will refresh on exit) */
+	but->flag &= ~UI_REDALERT;
+
+	ui_but_update(but, false);
+}
+
+ROSE_STATIC void ui_textedit_end(rContext *C, uiBut *but, uiHandleButtonData *data) {
+	TextEdit &text_edit = data->text_edit;
+	wmWindow *win = data->window;
+
+	if (but) {
+		// LIB_str_utf8_invalid_strip(but->editstr, strlen(but->editstr));
+
+		but->editstr = NULL;
+		but->position = -1;
+	}
+
+	/* Free text undo history text blocks. */
+	ui_textedit_undo_stack_destroy(text_edit.undo_stack_text);
+	text_edit.undo_stack_text = NULL;
+}
+
+ROSE_STATIC void ui_textedit_next_but(uiBlock *block, uiBut *actbut, uiHandleButtonData *data) {
+	/* Label and round-box can overlap real buttons (backdrops...). */
+	if (ELEM(actbut->type, UI_BTYPE_LABEL, UI_BTYPE_SEPR, UI_BTYPE_SEPR_LINE)) {
+		return;
+	}
+
+	for (uiBut *but = actbut->next; but; but = but->next) {
+		if (ui_but_is_editable_as_text(but)) {
+			if (!(but->flag & (UI_DISABLED | UI_HIDDEN))) {
+				data->post_button = but;
+				data->post_type = BUTTON_ACTIVATE_TEXT_EDITING;
+				return;
+			}
+		}
+	}
+
+	LISTBASE_FOREACH(uiBut *, but, &block->buttons) {
+		if (but == actbut) {
+			break;
+		}
+		if (ui_but_is_editable_as_text(but)) {
+			if (!(but->flag & (UI_DISABLED | UI_HIDDEN))) {
+				data->post_button = but;
+				data->post_type = BUTTON_ACTIVATE_TEXT_EDITING;
+				return;
+			}
+		}
+	}
+}
+
+ROSE_STATIC void ui_textedit_prev_but(uiBlock *block, uiBut *actbut, uiHandleButtonData *data) {
+	/* Label and round-box can overlap real buttons (backdrops...). */
+	if (ELEM(actbut->type, UI_BTYPE_LABEL, UI_BTYPE_SEPR, UI_BTYPE_SEPR_LINE)) {
+		return;
+	}
+
+	for (uiBut *but = actbut->prev; but; but = but->prev) {
+		if (ui_but_is_editable_as_text(but)) {
+			if (!(but->flag & (UI_DISABLED | UI_HIDDEN))) {
+				data->post_button = but;
+				data->post_type = BUTTON_ACTIVATE_TEXT_EDITING;
+				return;
+			}
+		}
+	}
+
+	LISTBASE_FOREACH_BACKWARD(uiBut *, but, &block->buttons) {
+		if (but == actbut) {
+			break;
+		}
+		if (ui_but_is_editable_as_text(but)) {
+			if (!(but->flag & (UI_DISABLED | UI_HIDDEN))) {
+				data->post_button = but;
+				data->post_type = BUTTON_ACTIVATE_TEXT_EDITING;
+				return;
+			}
+		}
+	}
+}
+
+/**
+ * Return the jump type used for cursor motion & back-space/delete actions.
+ */
+ROSE_STATIC eStrCursorJumpType ui_textedit_jump_type_from_event(const wmEvent *event) {
+#if defined(__APPLE__)
+	if (event->modifier & KM_OSKEY) {
+		return STRCUR_JUMP_ALL;
+	}
+	if (event->modifier & KM_ALT) {
+		return STRCUR_JUMP_DELIM;
+	}
+#else
+	if (event->modifier & KM_CTRL) {
+		return STRCUR_JUMP_DELIM;
+	}
+#endif
+	return STRCUR_JUMP_NONE;
+}
+
+ROSE_STATIC int ui_do_but_textedit(rContext *C, uiBlock *block, uiBut *but, uiHandleButtonData *data, const wmEvent *event) {
+	TextEdit &text_edit = data->text_edit;
+	int retval = WM_UI_HANDLER_CONTINUE;
+	bool changed = false, inbox = false, update = false, skip_undo_push = false;
+
+	switch (event->type) {
+		case MOUSEMOVE:
+		case MOUSEPAN:
+			break;
+		case RIGHTMOUSE:
+		case EVT_ESCKEY:
+			/* Don't consume cancel events (would usually end text editing), let menu code handle it. */
+			if (data->is_semi_modal) {
+				break;
+			}
+			if (event->value == KM_PRESS) {
+				data->cancel = true;
+				data->escapecancel = true;
+				button_activate_state(C, but, BUTTON_STATE_EXIT);
+				retval = WM_UI_HANDLER_BREAK;
+			}
+			break;
+		case LEFTMOUSE: {
+			const bool had_selection = but->selection_start != but->selection_end;
+
+			bool is_press_in_button = false;
+			if (ELEM(event->value, KM_PRESS, KM_DBL_CLICK)) {
+				float mx = event->mouse_xy[0];
+				float my = event->mouse_xy[1];
+				ui_window_to_block_fl(data->region, block, &mx, &my);
+
+				if (ui_but_contains_pt(but, mx, my)) {
+					is_press_in_button = true;
+				}
+			}
+
+			/* for double click: we do a press again for when you first click on button
+			 * (selects all text, no cursor pos) */
+			if (ELEM(event->value, KM_PRESS, KM_DBL_CLICK)) {
+				if (is_press_in_button) {
+					ui_textedit_set_cursor_pos(but, data->region, event->mouse_xy[0]);
+					but->selection_start = but->selection_end = but->position;
+					text_edit.sel_pos_init = but->position;
+
+					button_activate_state(C, but, BUTTON_STATE_TEXT_SELECTING);
+					retval = WM_UI_HANDLER_BREAK;
+				}
+				else if (inbox == false && !data->is_semi_modal) {
+					button_activate_state(C, but, BUTTON_STATE_EXIT);
+					retval = WM_UI_HANDLER_BREAK;
+				}
+			}
+
+			/* only select a word in button if there was no selection before */
+			if (event->value == KM_DBL_CLICK && had_selection == false) {
+				if (is_press_in_button) {
+					const int str_len = strlen(text_edit.edit_string);
+					/* This may not be necessary, additional check to ensure `pos` is never out of range,
+					 * since negative values aren't acceptable, see: #113154. */
+					CLAMP(but->position, 0, str_len);
+
+					int selsta, selend;
+					LIB_str_cursor_step_bounds_utf8(text_edit.edit_string, str_len, but->position, &selsta, &selend);
+					but->position = short(selend);
+					but->selection_start = short(selsta);
+					but->selection_end = short(selend);
+					/* Anchor selection to the left side unless the last word. */
+					text_edit.sel_pos_init = ((selend == str_len) && (selsta != 0)) ? selend : selsta;
+					retval = WM_UI_HANDLER_BREAK;
+					changed = true;
+				}
+			}
+			else if (inbox && !data->is_semi_modal) {
+				/* if we allow activation on key press,
+				 * it gives problems launching operators #35713. */
+				if (event->value == KM_RELEASE) {
+					button_activate_state(C, but, BUTTON_STATE_EXIT);
+					retval = WM_UI_HANDLER_BREAK;
+				}
+			}
+			break;
+		}
+		default: {
+			break;
+		}
+	}
+
+	if (event->value == KM_PRESS) {
+		switch (event->type) {
+			case EVT_VKEY:
+			case EVT_XKEY:
+			case EVT_CKEY:
+#if defined(__APPLE__)
+				if (ELEM(event->modifier, KM_OSKEY, KM_CTRL))
+#else
+				if (event->modifier == KM_CTRL)
+#endif
+				{
+					if (event->type == EVT_VKEY) {
+						changed = ui_textedit_copypaste(C, but, text_edit, UI_TEXTEDIT_PASTE);
+					}
+					else if (event->type == EVT_CKEY) {
+						changed = ui_textedit_copypaste(C, but, text_edit, UI_TEXTEDIT_COPY);
+					}
+					else if (event->type == EVT_XKEY) {
+						changed = ui_textedit_copypaste(C, but, text_edit, UI_TEXTEDIT_CUT);
+					}
+
+					retval = WM_UI_HANDLER_BREAK;
+				}
+				break;
+			case EVT_RIGHTARROWKEY:
+			case EVT_LEFTARROWKEY: {
+				const eStrCursorJumpDirection direction = (event->type == EVT_RIGHTARROWKEY) ? STRCUR_DIR_NEXT : STRCUR_DIR_PREV;
+				const eStrCursorJumpType jump = ui_textedit_jump_type_from_event(event);
+				ui_textedit_move(but, text_edit, direction, event->modifier & KM_SHIFT, jump);
+				retval = WM_UI_HANDLER_BREAK;
+				break;
+			}
+			case WHEELDOWNMOUSE:
+			case EVT_DOWNARROWKEY:
+				if (event->type == WHEELDOWNMOUSE) {
+					break;
+				}
+			case EVT_ENDKEY:
+				ui_textedit_move(but, text_edit, STRCUR_DIR_NEXT, event->modifier & KM_SHIFT, STRCUR_JUMP_ALL);
+				retval = WM_UI_HANDLER_BREAK;
+				break;
+			case WHEELUPMOUSE:
+			case EVT_UPARROWKEY:
+				if (event->type == WHEELUPMOUSE) {
+					break;
+				}
+			case EVT_HOMEKEY:
+				ui_textedit_move(but, text_edit, STRCUR_DIR_PREV, event->modifier & KM_SHIFT, STRCUR_JUMP_ALL);
+				retval = WM_UI_HANDLER_BREAK;
+				break;
+			case EVT_PADENTER:
+			case EVT_RETKEY:
+				button_activate_state(C, but, BUTTON_STATE_EXIT);
+				retval = WM_UI_HANDLER_BREAK;
+				break;
+			case EVT_DELKEY:
+			case EVT_BACKSPACEKEY: {
+				const eStrCursorJumpDirection direction = (event->type == EVT_DELKEY) ? STRCUR_DIR_NEXT : STRCUR_DIR_PREV;
+				const eStrCursorJumpType jump = ui_textedit_jump_type_from_event(event);
+				changed = ui_textedit_delete(but, text_edit, direction, jump);
+				retval = WM_UI_HANDLER_BREAK;
+				break;
+			}
+
+			case EVT_AKEY:
+				/* Ctrl-A: Select all. */
+#if defined(__APPLE__)
+				/* OSX uses Command-A system-wide, so add it. */
+				if (ELEM(event->modifier, KM_OSKEY, KM_CTRL))
+#else
+				if (event->modifier == KM_CTRL)
+#endif
+				{
+					ui_textedit_move(but, text_edit, STRCUR_DIR_PREV, false, STRCUR_JUMP_ALL);
+					ui_textedit_move(but, text_edit, STRCUR_DIR_NEXT, true, STRCUR_JUMP_ALL);
+					retval = WM_UI_HANDLER_BREAK;
+				}
+				break;
+
+			case EVT_TABKEY:
+				if ((event->modifier & ~KM_SHIFT) == 0) {
+					/* Use standard keys for cycling through buttons Tab, Shift-Tab to reverse. */
+					if (event->modifier & KM_SHIFT) {
+						ui_textedit_prev_but(block, but, data);
+					}
+					else {
+						ui_textedit_next_but(block, but, data);
+					}
+					button_activate_state(C, but, BUTTON_STATE_EXIT);
+				}
+				retval = WM_UI_HANDLER_BREAK;
+				break;
+			case EVT_ZKEY: {
+				/* Ctrl-Z or Ctrl-Shift-Z: Undo/Redo (allowing for OS-Key on Apple). */
+
+				const bool is_redo = (event->modifier & KM_SHIFT);
+				if (((event->modifier & KM_CTRL) && ((event->modifier & (KM_ALT | KM_OSKEY)) == 0))) {
+					int undo_pos;
+					const char *undo_str = ui_textedit_undo(text_edit.undo_stack_text, is_redo ? 1 : -1, &undo_pos);
+					if (undo_str != nullptr) {
+						ui_textedit_string_set(but, text_edit, undo_str);
+
+						/* Set the cursor & clear selection. */
+						but->position = undo_pos;
+						but->selection_start = but->position;
+						but->selection_end = but->position;
+						changed = true;
+					}
+					retval = WM_UI_HANDLER_BREAK;
+					skip_undo_push = true;
+				}
+				break;
+			}
+			default: {
+				break;
+			}
+		}
+
+		if ((event->input[0]) && (retval == WM_UI_HANDLER_CONTINUE)) {
+			char utf8_buf_override[2] = {'\0', '\0'};
+			const char *utf8_buf = event->input;
+
+			if (utf8_buf[0]) {
+				const int utf8_buf_len = LIB_str_utf8_size_or_error(utf8_buf);
+				ROSE_assert(utf8_buf_len != -1);
+				changed = ui_textedit_insert_buf(but, text_edit, utf8_buf, utf8_buf_len);
+			}
+
+			retval = WM_UI_HANDLER_BREAK;
+		}
+		/* textbutton with this flag: do live update (e.g. for search buttons) */
+		if (but->flag & UI_TEXTEDIT_UPDATE) {
+			update = true;
+		}
+	}
+
+	if (changed) {
+		/* The undo stack may be nullptr if an event exits editing. */
+		if ((skip_undo_push == false) && (text_edit.undo_stack_text != nullptr)) {
+			ui_textedit_undo_push(text_edit.undo_stack_text, text_edit.edit_string, but->position);
+		}
+
+		/* only do live update when but flag request it (UI_TEXTEDIT_UPDATE). */
+		if (update && data->interactive) {
+			ui_apply_but(C, block, but, data, true);
+		}
+		else {
+			ui_but_update(but, true);
+		}
+	}
+
+	if (changed || (retval == WM_UI_HANDLER_BREAK)) {
+		ED_region_tag_redraw(data->region);
+	}
+
+	/* Swallow all events unless semi-modal handling is requested. */
+	return data->is_semi_modal ? retval : WM_UI_HANDLER_BREAK;
+}
+
+ROSE_STATIC int ui_do_but_textedit_select(rContext *C, uiBlock *block, uiBut *but, uiHandleButtonData *data, const wmEvent *event) {
+	int retval = WM_UI_HANDLER_CONTINUE;
+
+	switch (event->type) {
+		case MOUSEMOVE: {
+			float mx = event->mouse_xy[0];
+			float my = event->mouse_xy[1];
+			ui_window_to_block_fl(data->region, block, &mx, &my);
+			ui_textedit_set_cursor_select(but, data, event->mouse_xy[0]);
+			retval = WM_UI_HANDLER_BREAK;
+			break;
+		}
+		case LEFTMOUSE:
+			if (event->value == KM_RELEASE) {
+				button_activate_state(C, but, BUTTON_STATE_TEXT_EDITING);
+			}
+			retval = WM_UI_HANDLER_BREAK;
+			break;
+		default: {
+			break;
+		}
+	}
+
+	if (retval == WM_UI_HANDLER_BREAK) {
+		ui_but_update(but, false);
+		ED_region_tag_redraw(data->region);
+	}
+
+	return retval;
+}
+
+/** \} */
+
+/* -------------------------------------------------------------------- */
 /** \name Button Drag
  * \{ */
 
@@ -402,6 +1191,95 @@ ROSE_STATIC int ui_do_but_BUT(rContext *C, uiBut *but, uiHandleButtonData *data,
 			button_activate_state(C, but, BUTTON_STATE_EXIT);
 			return WM_UI_HANDLER_BREAK;
 		}
+	}
+
+	return WM_UI_HANDLER_CONTINUE;
+}
+
+/**
+ * Increment or decrement an integer value within
+ * the text of a button while hovering over it.
+ */
+ROSE_STATIC int ui_do_but_text_value_cycle(rContext *C, uiBut *but, uiHandleButtonData *data, const int inc_value) {
+	/* The allocated string only increases in length by 1,
+	 * only support incrementing by one. */
+	ROSE_assert(ELEM(inc_value, -1, 1));
+
+	if (data->state != BUTTON_STATE_HIGHLIGHT) {
+		/* This function assumes the mouse is only hovering over the input. */
+		return WM_UI_HANDLER_CONTINUE;
+	}
+
+	/* Retrieve the string. */
+	char *but_string;
+	int str_maxncpy = ui_but_string_get_maxncpy(but);
+	bool no_zero_strip = false;
+	if (str_maxncpy != 0) {
+		but_string = (char *)MEM_callocN(str_maxncpy, __func__);
+		ui_but_string_get_ex(but, but_string, str_maxncpy, 6, true, &no_zero_strip);
+	}
+	else {
+		but_string = ui_but_string_get_dynamic(but, &str_maxncpy);
+	}
+
+	if (but_string[0] == '\0') {
+		/* Don't append a number to an empty string. */
+		MEM_freeN(but_string);
+		return WM_UI_HANDLER_CONTINUE;
+	}
+
+	/* More space needed for an added digit. */
+	str_maxncpy += 1;
+	char *head = (char *)MEM_callocN(str_maxncpy, __func__);
+	char *tail = (char *)MEM_callocN(str_maxncpy, __func__);
+	ushort digits;
+
+	/* Decode the string, parsing head, digits, tail. */
+	int num = LIB_path_sequence_decode(but_string, head, str_maxncpy, tail, str_maxncpy, &digits);
+	MEM_freeN(but_string);
+	if (num == 0 && digits == 0) {
+		LIB_str_rstrip_digits(head);
+	}
+
+	/* Increase or decrease the value. */
+	num += inc_value;
+
+	/* Encode the new string with the changed value. */
+	char *string = (char *)MEM_callocN(str_maxncpy, __func__);
+	LIB_path_sequence_encode(string, str_maxncpy, head, tail, digits, num);
+
+	/* Save this new string to the button. */
+	button_set_string_interactive(C, but, string);
+
+	/* Free the strings. */
+	MEM_freeN(string);
+	MEM_freeN(head);
+	MEM_freeN(tail);
+
+	return WM_UI_HANDLER_BREAK;
+}
+
+ROSE_STATIC int ui_do_but_TEXT(rContext *C, uiBlock *block, uiBut *but, uiHandleButtonData *data, const wmEvent *event) {
+	if (data->state == BUTTON_STATE_HIGHLIGHT) {
+		if (ELEM(event->type, LEFTMOUSE, EVT_BUT_OPEN, EVT_PADENTER, EVT_RETKEY) && event->value == KM_PRESS) {
+			if (ELEM(but->emboss, UI_EMBOSS_NONE, UI_EMBOSS_NONE_OR_STATUS) && (event->modifier != KM_CTRL)) {
+				/* Pass. */
+			}
+			else {
+				button_activate_state(C, but, BUTTON_STATE_TEXT_EDITING);
+				return WM_UI_HANDLER_BREAK;
+			}
+		}
+		else if (ELEM(event->type, WHEELUPMOUSE, WHEELDOWNMOUSE) && (event->modifier & KM_CTRL)) {
+			const int inc_value = (event->type == WHEELUPMOUSE) ? 1 : -1;
+			return ui_do_but_text_value_cycle(C, but, data, inc_value);
+		}
+	}
+	else if (data->state == BUTTON_STATE_TEXT_EDITING) {
+		return ui_do_but_textedit(C, block, but, data, event);
+	}
+	else if (data->state == BUTTON_STATE_TEXT_SELECTING) {
+		return ui_do_but_textedit_select(C, block, but, data, event);
 	}
 
 	return WM_UI_HANDLER_CONTINUE;
@@ -528,7 +1406,7 @@ ROSE_STATIC int ui_do_button(rContext *C, uiBlock *block, uiBut *but, const wmEv
 			retval = ui_do_but_EXIT(C, but, data, event);
 			break;
 		case UI_BTYPE_TEXT:
-			// retval = ui_do_but_TEXT(C, block, but, data, event);
+			retval = ui_do_but_TEXT(C, block, but, data, event);
 			break;
 		case UI_BTYPE_MENU:
 		case UI_BTYPE_PULLDOWN:
@@ -673,13 +1551,13 @@ ROSE_STATIC void block_open_begin(rContext *C, uiBut *but, uiHandleButtonData *d
 
 ROSE_STATIC void block_open_end(rContext *C, uiBut *but, uiHandleButtonData *data) {
 	if (but) {
-		but->editval = nullptr;
-		but->editvec = nullptr;
+		but->editval = NULL;
+		but->editvec = NULL;
 	}
 
 	if (data->menu) {
 		ui_popup_block_free(C, data->menu);
-		data->menu = nullptr;
+		data->menu = NULL;
 	}
 }
 
@@ -710,13 +1588,13 @@ ROSE_STATIC void button_activate_state(rContext *C, uiBut *but, eHandleButtonSta
 
 	/* text editing */
 	if (state == BUTTON_STATE_TEXT_EDITING && data->state != BUTTON_STATE_TEXT_SELECTING) {
-		// ui_textedit_begin(C, but, data);
+		ui_textedit_begin(C, but, data);
 	}
 	else if (data->state == BUTTON_STATE_TEXT_EDITING && state != BUTTON_STATE_TEXT_SELECTING) {
-		// ui_textedit_end(C, but, data);
+		ui_textedit_end(C, but, data);
 	}
 	else if (data->state == BUTTON_STATE_TEXT_SELECTING && state != BUTTON_STATE_TEXT_EDITING) {
-		// ui_textedit_end(C, but, data);
+		ui_textedit_end(C, but, data);
 	}
 
 	/* number editing */
@@ -819,14 +1697,14 @@ ROSE_STATIC void button_activate_init(rContext *C, ARegion *region, uiBut *but, 
 		return;
 	}
 	/* Only ever one active button! */
-	ROSE_assert(ui_region_find_active_but(region) == nullptr);
+	ROSE_assert(ui_region_find_active_but(region) == NULL);
 
 	/* setup struct */
 	uiHandleButtonData *data = static_cast<uiHandleButtonData *>(MEM_callocN(sizeof(uiHandleButtonData), __func__));
 	data->manager = CTX_wm_manager(C);
 	data->window = CTX_wm_window(C);
 	data->area = CTX_wm_area(C);
-	ROSE_assert(region != nullptr);
+	ROSE_assert(region != NULL);
 	data->region = region;
 
 #ifdef USE_CONT_MOUSE_CORRECT
@@ -932,7 +1810,7 @@ ROSE_STATIC void button_activate_exit(rContext *C, uiBut *but, uiHandleButtonDat
 	}
 
 	ROSE_assert(!but->semi_modal_state || but->semi_modal_state == but->active);
-	but->semi_modal_state = nullptr;
+	but->semi_modal_state = NULL;
 	/* clean up button */
 	MEM_SAFE_FREE(but->active);
 
@@ -1013,10 +1891,10 @@ void button_activate_event(rContext *C, ARegion *region, uiBut *but) {
  * #region_find_active_but() will return \a but.
  */
 ROSE_STATIC void with_but_active_as_semi_modal(rContext *C, ARegion *region, uiBut *but, rose::FunctionRef<void()> fn) {
-	ROSE_assert(but->active == nullptr);
+	ROSE_assert(but->active == NULL);
 
 	uiBut *prev_active_but = ui_region_find_active_but(region);
-	uiHandleButtonData *prev_active_data = prev_active_but ? prev_active_but->active : nullptr;
+	uiHandleButtonData *prev_active_data = prev_active_but ? prev_active_but->active : NULL;
 	if (prev_active_but) {
 		prev_active_but->active = NULL;
 	}
@@ -1311,12 +2189,12 @@ ROSE_STATIC int ui_handle_button_event(rContext *C, const wmEvent *evt, uiBut *b
 		const eButtonActivateType post_type = data->post_type;
 
 		/* Reset the button value when empty text is typed. */
-		if ((data->cancel == false) && (data->text_edit.edit_string != nullptr) && (data->text_edit.edit_string[0] == '\0') && (but->rna_property && ELEM(RNA_property_type(but->rna_property), PROP_FLOAT, PROP_INT))) {
+		if ((data->cancel == false) && (data->text_edit.edit_string != NULL) && (data->text_edit.edit_string[0] == '\0') && (but->rna_property && ELEM(RNA_property_type(but->rna_property), PROP_FLOAT, PROP_INT))) {
 			MEM_SAFE_FREE(data->text_edit.edit_string);
 			// ui_but_value_default(but, &data->value);
 		}
 
-		button_activate_exit(C, but, data, (post_but == nullptr), false);
+		button_activate_exit(C, but, data, (post_but == NULL), false);
 
 		/* for jumping to the next button with tab while text editing */
 		if (post_but) {
@@ -1522,8 +2400,8 @@ ROSE_STATIC int ui_handle_menus_recursive(rContext *C, const wmEvent *event, uiP
 
 	/* check if we have a submenu, and handle events for it first */
 	uiBut *but = ui_region_find_active_but(menu->region);
-	uiHandleButtonData *data = (but) ? but->active : nullptr;
-	uiPopupBlockHandle *submenu = (data) ? data->menu : nullptr;
+	uiHandleButtonData *data = (but) ? but->active : NULL;
+	uiPopupBlockHandle *submenu = (data) ? data->menu : NULL;
 
 	if (submenu) {
 		uiBlock *block = (uiBlock *)menu->region->uiblocks.first;
@@ -1563,7 +2441,7 @@ ROSE_STATIC int ui_handle_menus_recursive(rContext *C, const wmEvent *event, uiP
 		if (submenu && submenu->menuretval) {
 			const bool do_ret_out_parent = (submenu->menuretval & RETURN_OUT_PARENT) != 0;
 			// retval = ui_handle_menu_return_submenu(C, event, menu);
-			submenu = nullptr; /* hint not to use this, it may be freed by call above */
+			submenu = NULL; /* hint not to use this, it may be freed by call above */
 			(void)submenu;
 			/* we may want to quit the submenu and handle the even in this menu,
 			 * if its important to use it, check 'data->menu' first */
@@ -1596,7 +2474,7 @@ ROSE_STATIC bool ui_menu_pass_event_to_parent_if_nonactive(uiPopupBlockHandle *m
 	/* NOTE(@ideasman42): For `menu->popup` (not a nested tree of menus), don't pass events parents.
 	 * This is needed because enum popups (for example) aren't created with an active button.
 	 * Otherwise opening a popup & pressing the accelerator key would fail, see: #107838. */
-	if ((level != 0) && (but == nullptr) && (is_parent_menu || menu->popup == false)) {
+	if ((level != 0) && (but == NULL) && (is_parent_menu || menu->popup == false)) {
 		menu->menuretval = RETURN_OUT | RETURN_OUT_PARENT;
 		(void)retval; /* so release builds with strict flags are happy as well */
 		ROSE_assert(retval == WM_UI_HANDLER_CONTINUE);
@@ -1866,7 +2744,7 @@ ROSE_STATIC int ui_handle_menu_event(rContext *C, const wmEvent *event, uiPopupB
 				if (but_active && menu->keynav_state.is_keynav) {
 					/* Key-navigation activates the button navigated onto, not the default. */
 				}
-				else if ((but_default != nullptr) && ((but_default->type == UI_BTYPE_BUT) && ((but_default->active == nullptr) || (but_default->active->state == BUTTON_STATE_HIGHLIGHT)))) {
+				else if ((but_default != NULL) && ((but_default->type == UI_BTYPE_BUT) && ((but_default->active == NULL) || (but_default->active->state == BUTTON_STATE_HIGHLIGHT)))) {
 					/* Regarding the #BUTTON_STATE_HIGHLIGHT check above.
 					 * It's important to run immediately in this case. Letting the button flash first
 					 * (see #BUTTON_STATE_WAIT_FLASH) delays running it until a timer fires,
@@ -1876,12 +2754,12 @@ ROSE_STATIC int ui_handle_menu_event(rContext *C, const wmEvent *event, uiPopupB
 					UI_but_execute(C, region, but_default);
 					retval = WM_UI_HANDLER_BREAK;
 				}
-				else if ((but_default != nullptr) && (but_default->active == nullptr)) {
+				else if ((but_default != NULL) && (but_default->active == NULL)) {
 					// ui_handle_button_activate_by_type(C, region, but_default);
 				}
 				/* enter will always close this block, we let the event
 				 * get handled by the button if it is activated, otherwise we cancel */
-				else if (but_active == nullptr) {
+				else if (but_active == NULL) {
 					menu->menuretval = RETURN_CANCEL | RETURN_POPUP_OK;
 				}
 			}

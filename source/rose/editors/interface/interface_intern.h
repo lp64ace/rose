@@ -197,6 +197,7 @@ void ui_popup_menu_memory_set(struct uiBlock *block, struct uiBut *but);
 
 /** #uiBut->flag_ex */
 enum {
+	UI_FLAG_ACTIVATE_ON_INIT_NO_SELECT = 1 << 29,
 	UI_FLAG_FORCE_SEMI_MODAL_ACTIVE = 1 << 30,
 };
 
@@ -232,13 +233,35 @@ bool ui_but_is_editing(const struct uiBut *but);
 bool ui_but_is_tool(const struct uiBut *but);
 bool ui_but_is_float(const struct uiBut *but);
 bool ui_but_is_editable(const struct uiBut *but);
+bool ui_but_is_editable_as_text(const struct uiBut *but);
 bool ui_but_drag_is_draggable(const struct uiBut *but);
+bool ui_but_is_unit(const struct uiBut *but);
 
 bool ui_but_menu_draw_as_popover(const struct uiBut *but);
 
 void ui_but_value_set(struct uiBut *but, double value);
 void ui_but_value_get(struct uiBut *but, double *r_value);
 void ui_but_update(struct uiBut *but, bool validate);
+
+bool ui_but_string_set(struct rContext *C, struct uiBut *but, const char *str);
+
+/**
+ * \param float_precision: For number buttons the precision
+ * to use or -1 to fall back to the button default.
+ * \param use_exp_float: Use exponent representation of floats
+ * when out of reasonable range (outside of 1e3/1e-3).
+ */
+void ui_but_string_get_ex(struct uiBut *but, char *str, size_t maxncpy, int float_precision, bool use_exp_float, bool *r_use_exp_float);
+void ui_but_string_get(struct uiBut *but, char *str, size_t maxncpy);
+/**
+ * A version of #button_string_get_ex for dynamic buffer sizes
+ * (where #button_string_get_maxncpy returns 0).
+ *
+ * \param r_str_size: size of the returned string (including terminator).
+ */
+char *ui_but_string_get_dynamic(struct uiBut *but, int *r_length);
+
+int ui_but_string_get_maxncpy(struct uiBut *but);
 
 struct uiBut *ui_but_next_editable(struct uiBut *but);
 struct uiBut *ui_but_prev_editable(struct uiBut *but);

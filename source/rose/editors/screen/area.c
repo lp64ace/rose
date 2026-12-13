@@ -784,6 +784,8 @@ void ED_area_newspace(rContext *C, ScrArea *area, int space_type) {
 				LIB_listbase_clear(&sl->regionbase);
 			}
 		}
+
+		ED_area_tag_refresh(area);
 	}
 
 	ED_area_init(CTX_wm_manager(C), win, area);
@@ -978,6 +980,20 @@ void ED_area_status_text(ScrArea *area, const char *str) {
 			ED_region_tag_redraw(region);
 		}
 	}
+}
+
+void ED_area_tag_refresh(ScrArea *area) {
+	if (area) {
+		area->flag |= AREA_FLAG_REFRESH;
+	}
+}
+
+void ED_area_do_refresh(rContext *C, ScrArea *area) {
+	/* no generic notes? */
+	if (area->type && area->type->refresh) {
+		area->type->refresh(C, area);
+	}
+	area->flag &= ~AREA_FLAG_REFRESH;
 }
 
 void ED_area_tag_redraw(ScrArea *area) {

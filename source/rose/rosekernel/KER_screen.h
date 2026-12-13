@@ -40,6 +40,10 @@ typedef struct SpaceType {
 
 	void (*init)(struct WindowManager *wm, struct ScrArea *area);
 	void (*exit)(struct WindowManager *wm, struct ScrArea *area);
+
+	/** Refresh context, called after file-reads, #ED_area_tag_refresh(). */
+	void (*refresh)(const struct rContext *C, struct ScrArea *area);
+
 	/** Called when the mouse exits the area. */
 	void (*deactivate)(struct ScrArea *area);
 

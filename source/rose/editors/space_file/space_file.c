@@ -161,6 +161,8 @@ void ED_spacetype_file() {
 	st->free = file_free;
 	st->init = file_init;
 	st->exit = file_exit;
+	st->refresh = file_refresh;
+	st->operatortypes = file_operatortypes;
 	st->keymapflag = ED_KEYMAP_UI;
 
 	// Main

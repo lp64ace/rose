@@ -192,6 +192,7 @@ typedef struct ScrArea {
 enum {
 	AREA_FLAG_REGION_SIZE_UPDATE = 1 << 0,
 	AREA_FLAG_AZONES_NEED_UPDATE = 1 << 1,
+	AREA_FLAG_REFRESH = 1 << 2,
 };
 
 typedef struct ARegionRuntime {

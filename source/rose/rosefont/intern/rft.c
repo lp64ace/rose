@@ -686,8 +686,8 @@ ListBase RFT_str_selection_boxes(int fontid, const char *str, size_t str_len, si
 	FontRFT *font = rft_get(fontid);
 	if (font) {
 		BoundsRFT *bounds = (BoundsRFT *)MEM_callocN(sizeof(BoundsRFT), "BoundsRFT");
-		bounds->min = rft_str_offset_from_cursor_position(font, str, str_len, sel_start);
-		bounds->max = rft_str_offset_from_cursor_position(font, str, str_len, sel_start + sel_length);
+		bounds->min = rft_str_offset_to_cursor_position(font, str, str_len, sel_start, 0);
+		bounds->max = rft_str_offset_to_cursor_position(font, str, str_len, sel_start + sel_length, 0);
 		LIB_addtail(&ret, bounds);
 	}
 	return ret;

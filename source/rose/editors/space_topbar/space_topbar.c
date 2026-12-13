@@ -118,7 +118,10 @@ ROSE_INLINE void topbar_header_region_layout(rContext *C, ARegion *region) {
 	if ((block = UI_block_begin(C, region, "TOPBAR_menu", UI_EMBOSS_PULLDOWN))) {
 		uiLayout *root = UI_block_layout(block, UI_LAYOUT_HORIZONTAL, ITEM_LAYOUT_COL, 0, region->sizey, 0, 1);
 		uiLayout *layout = UI_layout_row(root, PIXELSIZE);
-		but = uiDefBut(block, BUTTP1(UI_BTYPE_TEXT), "Rose", 0, 0, 2 * UI_UNIT_X, UI_UNIT_Y, NULL, 0, 0);
+
+		but = uiDefIconBut(block, BUTTP1(UI_BTYPE_BUT), ICON_ROSE, 0, 0, UI_UNIT_X, UI_UNIT_Y, NULL, 0, 0);
+		uiButEnableFlag(but, UI_DISABLED);
+
 		but = uiDefMenuBut(block, topbar_menu_create_file, NULL, "File", 0, 0, 2 * UI_UNIT_X, UI_UNIT_Y);
 		but = uiDefMenuBut(block, topbar_menu_create_edit, NULL, "Edit", 0, 0, 2 * UI_UNIT_X, UI_UNIT_Y);
 		UI_block_end(C, block);

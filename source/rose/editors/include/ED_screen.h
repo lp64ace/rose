@@ -103,6 +103,9 @@ void ED_area_data_copy(struct ScrArea *area_dst, struct ScrArea *area_src, const
 
 void ED_area_status_text(struct ScrArea *area, const char *str);
 
+void ED_area_tag_refresh(struct ScrArea *area);
+void ED_area_do_refresh(struct rContext *C, struct ScrArea *area);
+
 void ED_area_tag_redraw(struct ScrArea *area);
 void ED_area_tag_redraw_no_rebuild(struct ScrArea *area);
 

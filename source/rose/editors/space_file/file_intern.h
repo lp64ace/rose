@@ -6,6 +6,7 @@
 #include "ED_fileselect.h"
 
 struct ARegionType;
+struct wmOperatorType;
 
 #ifdef __cplusplus
 extern "C" {
@@ -16,6 +17,17 @@ extern "C" {
  * \{ */
 
 void file_execute_region_panels_register(struct ARegionType *art);
+
+/** \} */
+
+/* -------------------------------------------------------------------- */
+/** \name File Operators
+ * \{ */
+
+void FILE_OT_execute(struct wmOperatorType *ot);
+void FILE_OT_cancel(struct wmOperatorType *ot);
+
+void file_operatortypes();
 
 /** \} */
 

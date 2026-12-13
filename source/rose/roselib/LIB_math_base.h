@@ -50,6 +50,8 @@
 extern "C" {
 #endif
 
+ROSE_INLINE int fnumdigits(float v);
+
 ROSE_INLINE double sqrt3d(double d);
 
 ROSE_INLINE float interpf(float target, float origin, float t);

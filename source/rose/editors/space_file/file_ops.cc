@@ -1,0 +1,177 @@
+#include "KER_context.h"
+#include "KER_global.h"
+#include "KER_main.h"
+
+#include "LIB_string.h"
+#include "LIB_path_utils.h"
+
+#include "WM_api.h"
+
+#include "file_intern.h"
+
+/* -------------------------------------------------------------------- */
+/** \name File Operators (Common)
+ * \{ */
+
+ROSE_INLINE bool ED_operator_regionactive(rContext *C) {
+	if (CTX_wm_window(C) == NULL) {
+		return false;
+	}
+	if (CTX_wm_screen(C) == NULL) {
+		return false;
+	}
+	if (CTX_wm_region(C) == NULL) {
+		return false;
+	}
+	return true;
+}
+
+ROSE_INLINE bool ED_operator_areaactive(rContext *C) {
+	if (CTX_wm_window(C) == NULL) {
+		return false;
+	}
+	if (CTX_wm_screen(C) == NULL) {
+		return false;
+	}
+	if (CTX_wm_area(C) == NULL) {
+		return false;
+	}
+	return true;
+}
+
+ROSE_INLINE bool ed_spacetype_test(rContext *C, int type) {
+	if (ED_operator_areaactive(C)) {
+		SpaceLink *sl = static_cast<SpaceLink *>(CTX_wm_space_data(C));
+		return sl && (sl->spacetype == type);
+	}
+	return false;
+}
+
+bool ED_operator_file_browsing_active(rContext *C) {
+	if (ed_spacetype_test(C, SPACE_FILE)) {
+		return true;
+	}
+	return false;
+}
+
+/* -------------------------------------------------------------------- */
+/** \name Execute File Selector Operator
+ * \{ */
+
+/**
+ * Execute the active file, as set in the file select params.
+ */
+ROSE_STATIC bool file_execute(rContext *C, SpaceFile *sfile) {
+	Main *main = CTX_data_main(C);
+	FileSelectParams *params = ED_fileselect_get_active_params(sfile);
+	FileDirEntry *file = NULL; // = filelist_file(sfile->files, params->active_file);
+
+	/* directory change */
+	if (file && (file->flag & FILE_TYPE_DIR)) {
+		if (!file->relpath) {
+			return false;
+		}
+
+		if (FILENAME_IS_PARENT(file->relpath)) {
+			LIB_path_parent_dir(params->dir, sizeof(params->dir));
+		}
+		else {
+			LIB_path_absolute(params->dir, sizeof(params->dir), KER_main_rosefile_path(main));
+			LIB_path_normalize(params->dir);
+			LIB_path_join(params->dir, sizeof(params->dir), params->dir, file->relpath);
+		}
+		// ED_file_change_dir(C);
+	}
+	/* Opening file, sends events now, so things get handled on window-queue level. */
+	else if (sfile->op) {
+		ScrArea *area = CTX_wm_area(C);
+		wmOperator *op = sfile->op;
+		char filepath[FILE_MAX];
+
+		sfile->op = NULL;
+
+		// file_sfile_to_operator_ex(C, main, op, sfile, filepath);
+
+		WM_event_fileselect_event(CTX_wm_manager(C), op, EVT_FILESELECT_EXEC);
+	}
+
+	return true;
+}
+
+ROSE_STATIC wmOperatorStatus file_exec(rContext *C, wmOperator *op) {
+	SpaceFile *sfile = CTX_wm_space_file(C);
+
+	if (!file_execute(C, sfile)) {
+		return OPERATOR_CANCELLED;
+	}
+
+	return OPERATOR_FINISHED;
+}
+
+void FILE_OT_execute(wmOperatorType *ot) {
+	/* identifiers */
+	ot->name = "Execute File Window";
+	ot->description = "Execute selected file";
+	ot->idname = "FILE_OT_execute";
+
+	/* API callbacks. */
+	ot->exec = file_exec;
+	/* Important since handler is on window level.
+	 *
+	 * Avoid using #file_operator_poll since this is also used for entering directories
+	 * which is used even when the file manager doesn't have an operator. */
+	ot->poll = ED_operator_file_browsing_active;
+}
+
+/** \} */
+
+/* -------------------------------------------------------------------- */
+/** \name Cancel File Selector Operator
+ * \{ */
+
+ROSE_STATIC bool file_operator_poll(rContext *C) {
+	bool poll = ED_operator_file_browsing_active(C);
+	SpaceFile *sfile = CTX_wm_space_file(C);
+
+	if (!sfile || !sfile->op) {
+		poll = false;
+	}
+
+	return poll;
+}
+
+ROSE_STATIC wmOperatorStatus file_cancel_exec(rContext *C, wmOperator *unused) {
+	WindowManager *wm = CTX_wm_manager(C);
+	SpaceFile *sfile = CTX_wm_space_file(C);
+	wmOperator *op = sfile->op;
+
+	sfile->op = NULL;
+
+	WM_event_fileselect_event(wm, op, EVT_FILESELECT_CANCEL);
+
+	return OPERATOR_FINISHED;
+}
+
+void FILE_OT_cancel(wmOperatorType *ot) {
+	/* identifiers */
+	ot->name = "Cancel File Operation";
+	ot->description = "Cancel file operation";
+	ot->idname = "FILE_OT_cancel";
+
+	/* API callbacks. */
+	ot->exec = file_cancel_exec;
+	ot->poll = file_operator_poll;
+}
+
+/** \} */
+
+/* -------------------------------------------------------------------- */
+/** \name File Operators
+ * \{ */
+
+void file_operatortypes() {
+	WM_operatortype_append(FILE_OT_execute);
+	WM_operatortype_append(FILE_OT_cancel);
+}
+
+/** \} */

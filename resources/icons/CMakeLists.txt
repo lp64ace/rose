@@ -26,6 +26,7 @@ set(SVG_FILENAMES_NOEXT
 	forward
 	import
 	quit
+	rose
 	settings
 	view3d
 )

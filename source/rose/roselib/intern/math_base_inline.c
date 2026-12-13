@@ -11,6 +11,10 @@
 extern "C" {
 #endif
 
+ROSE_INLINE int fnumdigits(float v) {
+	return (v == 0.0f) ? 0 : (int)(floor(log10(fabs(v)))) + 1;
+}
+
 ROSE_INLINE double sqrt3d(double d) {
 	if (d == 0.0) {
 		return 0.0;

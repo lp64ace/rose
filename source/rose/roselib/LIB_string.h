@@ -294,6 +294,17 @@ char *LIB_string_join_arrayN(const char **array, size_t length);
 
 /** \} */
 
+/* -------------------------------------------------------------------- */
+/** \name String Stripping
+ * \{ */
+
+void LIB_str_rstrip(char *str);
+
+size_t LIB_str_rstrip_float_zero(char *str, const char pad);
+size_t LIB_str_rstrip_digits(char *str);
+
+/** \} */
+
 #ifdef __cplusplus
 }
 #endif

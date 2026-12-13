@@ -82,6 +82,10 @@ bool ui_but_is_editable(const uiBut *but) {
 	return !ELEM(but->type, UI_BTYPE_LABEL, UI_BTYPE_SEPR, UI_BTYPE_SEPR_LINE);
 }
 
+bool ui_but_is_editable_as_text(const uiBut *but) {
+	return ELEM(but->type, UI_BTYPE_TEXT, UI_BTYPE_NUM);
+}
+
 /** \} */
 
 /* -------------------------------------------------------------------- */
@@ -424,7 +428,7 @@ ROSE_STATIC uiBut *ui_def_but_rna(uiBlock *block, int type, const char *str, int
 		ROSE_assert_unreachable();
 	}
 	else {
-		if (!str || str[0] == '\0') {
+		if (!str) {
 			str = RNA_property_name(property);
 		}
 	}
@@ -485,7 +489,7 @@ ROSE_STATIC uiBut *ui_def_but_rna(uiBlock *block, int type, const char *str, int
 
 	if (func) {
 		but->menu_create_func = func;
-		but->poin = but;
+		but->poin = (void *)but;
 	}
 
 	return but;
@@ -500,7 +504,7 @@ ROSE_STATIC uiBut *ui_def_but_rna_propname(uiBlock *block, int type, const char 
 	}
 	else {
 		but = ui_def_but(block, BUTTP1(type), str, x, y, width, height, NULL, min, max);
-		but->flag | UI_DISABLED;
+		but->flag |= UI_DISABLED;
 	}
 
 	return but;
@@ -807,6 +811,50 @@ bool ui_but_is_float(const uiBut *but) {
 	return false;
 }
 
+int ui_but_unit_type_get(const uiBut *but) {
+	if (but->rna_property == NULL) {
+		return 0;
+	}
+	return RNA_SUBTYPE_UNIT(RNA_property_subtype(but->rna_property));
+}
+
+bool ui_but_is_unit(const uiBut *but) {
+	const int unit_type = ui_but_unit_type_get(but);
+
+	if (unit_type == PROP_UNIT_NONE) {
+		return false;
+	}
+
+	return true;
+}
+
+/**
+ * \param float_precision: Override the button precision.
+ */
+static void ui_get_but_string_unit(uiBut *but, char *str, int str_maxncpy, double value, bool pad, int float_precision) {
+	const int unit_type = ui_but_unit_type_get(but);
+	int precision;
+
+	ROSE_assert(0 /* unit->scale_length > 0.0f */);
+
+	/* Use precision override? */
+	if (float_precision == -1) {
+		/* Sanity checks */
+		precision = ui_but_get_float_precision(but);
+		if (precision > 6) {
+			precision = 6;
+		}
+		else if (precision == -1) {
+			precision = 2;
+		}
+	}
+	else {
+		precision = float_precision;
+	}
+
+	ROSE_assert_unreachable();
+}
+
 /* Maximum number of digits of precision (not number of decimal places)
  * to display for float values. Note that the UI_FLOAT_VALUE_DISPLAY_*
  * defines that follow depend on this. */
@@ -864,6 +912,31 @@ ROSE_INLINE int ui_but_get_float_precision(uiBut *but) {
 	return 1.0f;
 }
 
+ROSE_INLINE float ui_but_get_float_step_size(uiBut *but) {
+
+	return 1.0f;
+}
+
+ROSE_INLINE bool ui_but_hide_fraction(uiBut *but, double value) {
+	/* Hide the fraction if both the value and the step are exact integers. */
+	if (floor(value) == value) {
+		const float step = ui_but_get_float_step_size(but) * 1e-2f;
+
+		if (floorf(step) == step) {
+			/* Don't hide if it has any unit except frame count. */
+			switch (ui_but_unit_type_get(but)) {
+				case PROP_UNIT_NONE:
+					return true;
+
+				default:
+					return false;
+			}
+		}
+	}
+
+	return false;
+}
+
 ROSE_INLINE int ui_but_calc_float_precision(uiBut *but, double value) {
 	int precision = ui_but_get_float_precision(but);
 
@@ -871,81 +944,6 @@ ROSE_INLINE int ui_but_calc_float_precision(uiBut *but, double value) {
 		precision = (but->hardmax < 10) ? 3 : 2;
 	}
 	return ui_calc_float_precision(precision, value);
-}
-
-void ui_but_string_get_ex(uiBut *but, char *str, const size_t maxncpy, const int float_precision, const bool use_exp_float, bool *r_use_exp_float) {
-	if (r_use_exp_float) {
-		*r_use_exp_float = false;
-	}
-
-	if (but->rna_property && ELEM(but->type, UI_BTYPE_TEXT)) {
-		const ePropertyType type = RNA_property_type(but->rna_property);
-
-		char *buf = NULL;
-		if (type == PROP_STRING) {
-			int length = RNA_property_string_length(&but->rna_pointer, but->rna_property);
-			if (length < maxncpy) {
-				RNA_property_string_get(&but->rna_pointer, but->rna_property, str);
-				buf = str;
-			}
-			else {
-				if (length) {
-					buf = (char *)MEM_mallocN(sizeof(*buf) * (length + 1), __func__);
-					RNA_property_string_get(&but->rna_pointer, but->rna_property, buf);
-					buf[length] = '\0';
-				}
-			}
-		}
-		else {
-			ROSE_assert_unreachable();
-		}
-
-		if (buf == NULL) {
-			str[0] = '\0';
-		}
-		else if (buf != str) {
-			LIB_strcpy(str, maxncpy, buf);
-			MEM_freeN(buf);
-		}
-	}
-	else if (ELEM(but->type, UI_BTYPE_TEXT)) {
-		ROSE_assert(but->pointype == UI_POINTER_CHAR);
-		LIB_strcpy(str, maxncpy, but->poin);
-	}
-	else {
-		double value;
-		ui_but_value_get(but, &value);
-
-		ePropertySubType subtype = PROP_NONE;
-		if (but->rna_property) {
-			subtype = RNA_property_subtype(but->rna_property);
-		}
-
-		if (ui_but_is_float(but)) {
-			int precision = float_precision;
-
-			if (float_precision == -1) {
-				precision = ui_but_calc_float_precision(but, value);
-			}
-			else if (!use_exp_float) {
-				precision = 0;
-			}
-
-			if (subtype == PROP_FACTOR) {
-				LIB_strnformat(str, maxncpy, "%.*f", precision, (float)value);
-			}
-			else {
-				LIB_strnformat(str, maxncpy, "%.*f", precision, (float)value);
-			}
-		}
-		else {
-			LIB_strnformat(str, maxncpy, "%d", (int)value);
-		}
-	}
-}
-
-void ui_but_string_get(uiBut *but, char *str, const size_t str_maxncpy) {
-	ui_but_string_get_ex(but, str, str_maxncpy, -1, false, NULL);
 }
 
 bool ui_but_string_set(rContext *C, uiBut *but, const char *str) {
@@ -1204,6 +1202,13 @@ void ui_but_update(uiBut *but, bool validate) {
 				}
 			}
 		} break;
+		case UI_BTYPE_TEXT: {
+			if (!but->editstr) {
+				char str[UI_MAX_DRAW_STR];
+				ui_but_string_get(but, str, UI_MAX_DRAW_STR);
+				LIB_strnformat(but->drawstr, ARRAY_SIZE(but->drawstr), "%s%s", but->str, str);
+			}
+		} break;
 		default: {
 			if (!ELEM(but->type, UI_BTYPE_SEPR, UI_BTYPE_SEPR_LINE)) {
 				LIB_strcpy(but->drawstr, sizeof(but->drawstr), but->str);
@@ -1215,6 +1220,164 @@ void ui_but_update(uiBut *but, bool validate) {
 	if (ui_but_is_editing(but)) {
 		LIB_strcpy(but->drawstr, sizeof(but->drawstr), "");
 	}
+}
+
+int ui_but_string_get_maxncpy(uiBut *but) {
+	if (ELEM(but->type, UI_BTYPE_TEXT)) {
+		return but->hardmax;
+	}
+	return UI_MAX_DRAW_STR;
+}
+
+void ui_but_string_get_ex(uiBut *but, char *str, size_t maxncpy, int float_precision, bool use_exp_float, bool *r_use_exp_float) {
+	if (r_use_exp_float) {
+		*r_use_exp_float = false;
+	}
+
+	if (but->rna_property && ELEM(but->type, UI_BTYPE_TEXT)) {
+		const ePropertyType type = RNA_property_type(but->rna_property);
+
+		int buf_len;
+		const char *buf = NULL;
+		if (type == PROP_STRING) {
+			/* RNA string */
+			buf = RNA_property_string_get_alloc(&but->rna_pointer, but->rna_property, str, maxncpy, &buf_len);
+		}
+		else if (type == PROP_ENUM) {
+			/* RNA enum */
+			const int value = RNA_property_enum_get(&but->rna_pointer, but->rna_property);
+			if (RNA_property_enum_name(NULL, &but->rna_pointer, but->rna_property, value, &buf)) {
+				LIB_strcpy(str, maxncpy, buf);
+				buf = str;
+			}
+		}
+		else if (type == PROP_POINTER) {
+			/* RNA pointer */
+			PointerRNA ptr = RNA_property_pointer_get(&but->rna_pointer, but->rna_property);
+			buf = RNA_struct_name_get_alloc(&ptr, str, maxncpy, &buf_len);
+		}
+		else {
+			ROSE_assert(0);
+		}
+
+		if (buf == NULL) {
+			str[0] = '\0';
+		}
+		else if (buf != str) {
+			ROSE_assert(maxncpy <= buf_len + 1);
+			/* string was too long, we have to truncate */
+			LIB_strcpy(str, maxncpy, buf);
+			MEM_freeN(buf);
+		}
+	}
+	else if (ELEM(but->type, UI_BTYPE_TEXT)) {
+		/* string */
+		LIB_strcpy(str, maxncpy, but->poin);
+		return;
+	}
+	else {
+		/* number editing */
+		double value;
+		ui_but_value_get(but, &value);
+
+		ePropertySubType subtype = PROP_NONE;
+		if (but->rna_property) {
+			subtype = RNA_property_subtype(but->rna_property);
+		}
+
+		if (ui_but_is_float(but)) {
+			int prec = float_precision;
+
+			if (float_precision == -1) {
+				prec = ui_but_calc_float_precision(but, value);
+			}
+			else if (!use_exp_float && ui_but_hide_fraction(but, value)) {
+				prec = 0;
+			}
+
+			if (ui_but_is_unit(but)) {
+				ui_get_but_string_unit(but, str, maxncpy, value, false, prec);
+			}
+			else if (subtype == PROP_FACTOR) {
+				LIB_strnformat(str, maxncpy, "%.*f", prec, value);
+			}
+			else {
+				const int int_digits_num = fnumdigits(value);
+				if (use_exp_float) {
+					if (int_digits_num < -6 || int_digits_num > 12) {
+						LIB_strnformat(str, maxncpy, "%.*g", prec, value);
+						if (r_use_exp_float) {
+							*r_use_exp_float = true;
+						}
+					}
+					else {
+						prec -= int_digits_num;
+						CLAMP(prec, 0, UI_PRECISION_FLOAT_MAX);
+						LIB_strnformat(str, maxncpy, "%.*f", prec, value);
+					}
+				}
+				else {
+					prec -= int_digits_num;
+					CLAMP(prec, 0, UI_PRECISION_FLOAT_MAX);
+					LIB_strnformat(str, maxncpy, "%.*f", prec, value);
+				}
+			}
+		}
+		else {
+			LIB_strnformat(str, maxncpy, "%d", (int)value);
+		}
+	}
+}
+
+void ui_but_string_get(uiBut *but, char *str, size_t maxncpy) {
+	ui_but_string_get_ex(but, str, maxncpy, -1, false, NULL);
+}
+
+char *ui_but_string_get_dynamic(uiBut *but, int *r_length) {
+	char *str = NULL;
+	*r_length = 1;
+
+	if (but->rna_property && ELEM(but->type, UI_BTYPE_TEXT)) {
+		const ePropertyType type = RNA_property_type(but->rna_property);
+
+		if (type == PROP_STRING) {
+			/* RNA string */
+			str = RNA_property_string_get_alloc(&but->rna_pointer, but->rna_property, NULL, 0, r_length);
+			(*r_length) += 1;
+		}
+		else if (type == PROP_ENUM) {
+			/* RNA enum */
+			const int value = RNA_property_enum_get(&but->rna_pointer, but->rna_property);
+			const char *value_id;
+			if (!RNA_property_enum_name(NULL, &but->rna_pointer, but->rna_property, value, &value_id)) {
+				value_id = "";
+			}
+
+			*r_length = LIB_strlen(value_id) + 1;
+			str = LIB_strndupN(value_id, *r_length);
+		}
+		else if (type == PROP_POINTER) {
+			/* RNA pointer */
+			PointerRNA ptr = RNA_property_pointer_get(&but->rna_pointer, but->rna_property);
+			str = RNA_struct_name_get_alloc(&ptr, NULL, 0, r_length);
+			(*r_length) += 1;
+		}
+		else {
+			ROSE_assert(0);
+		}
+	}
+	else {
+		ROSE_assert(0);
+	}
+
+	if (str == NULL) {
+		/* should never happen, paranoid check */
+		*r_length = 1;
+		str = LIB_strdupN("");
+		ROSE_assert(0);
+	}
+
+	return str;
 }
 
 uiBut *ui_but_next_editable(uiBut *but) {

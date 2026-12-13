@@ -2382,6 +2382,23 @@ void RNA_property_enum_items(rContext *C, PointerRNA *ptr, PropertyRNA *prop, co
 	RNA_property_enum_items_ex(C, ptr, prop, false, r_item, r_total, r_free);
 }
 
+bool RNA_property_enum_name(rContext *C, PointerRNA *ptr, PropertyRNA *prop, const int value, const char **r_name) {
+	const EnumPropertyItem *item = NULL;
+	bool free;
+
+	RNA_property_enum_items(C, ptr, prop, &item, NULL, &free);
+	if (item) {
+		bool result;
+		result = RNA_enum_name(item, value, r_name);
+		if (free) {
+			MEM_freeN(item);
+		}
+
+		return result;
+	}
+	return false;
+}
+
 bool RNA_property_enum_item_from_value_get(rContext *C, PointerRNA *ptr, PropertyRNA *prop, const int value, EnumPropertyItem *r_item) {
 	EnumPropertyItem *const item = NULL;
 	bool free;
@@ -2439,6 +2456,15 @@ void RNA_enum_set(struct PointerRNA *ptr, const char *name, int value) {
 	else {
 		fprintf(stderr, "[RNA] %s: \"%s.%s\" not found.\n", __func__, ptr->type->identifier, name);
 	}
+}
+
+bool RNA_enum_name(const EnumPropertyItem *item, const int value, const char **r_name) {
+	const int i = RNA_enum_from_value(item, value);
+	if (i != -1) {
+		*r_name = item[i].name;
+		return true;
+	}
+	return false;
 }
 
 /* string */
@@ -2779,6 +2805,20 @@ const char *RNA_struct_identifier(const StructRNA *type) {
 
 const char *RNA_struct_name(const StructRNA *type) {
 	return type->name;
+}
+
+PropertyRNA *RNA_struct_name_property(const StructRNA *type) {
+	return type->nameproperty;
+}
+
+char *RNA_struct_name_get_alloc(struct PointerRNA *ptr, char *fixedbuf, size_t fixedlen, int *r_length) {
+	if (ptr->data) {
+		PropertyRNA *property = RNA_struct_name_property(ptr->type);
+		if (property) {
+			return RNA_property_string_get_alloc(ptr, property, fixedbuf, fixedlen, r_length);
+		}
+	}
+	return NULL;
 }
 
 bool RNA_struct_property_is_set_ex(PointerRNA *ptr, const char *identifier, bool use_ghost) {
