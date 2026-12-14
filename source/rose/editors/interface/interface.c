@@ -588,10 +588,6 @@ void uiButDisableDrawFlag(uiBut *but, int flag) {
 	but->draw &= flag;
 }
 
-void UI_but_op_set(uiBut *but, wmOperatorType *ot) {
-	but->op_type = ot;
-}
-
 void UI_but_row_set(uiBut *but, int row) {
 	but->draw |= UI_BUT_GRID;
 	but->draw |= UI_BUT_ROW;
@@ -1537,6 +1533,7 @@ uiBlock *UI_block_begin(rContext *C, ARegion *region, const char *name, int embo
 
 	/* Tag as popup menu if not created within a region. */
 	if (!(region && region->visible)) {
+		block->auto_open = true;
 		block->flag |= UI_BLOCK_LOOP;
 	}
 
@@ -1555,6 +1552,8 @@ void UI_block_update_from_old(rContext *C, uiBlock *block) {
 			ui_but_update(but, false);
 		}
 	}
+
+	block->auto_open = block->oldblock->auto_open;
 
 	block->oldblock = NULL;
 }
@@ -1984,6 +1983,8 @@ void UI_block_free(rContext *C, uiBlock *block) {
 	for (uiBut *but; but = (uiBut *)LIB_pophead(&block->buttons);) {
 		ui_but_free(C, but);
 	}
+
+	LIB_freelistN(&block->saferct);
 
 	MEM_freeN(block->name);
 	MEM_freeN(block);

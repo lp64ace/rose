@@ -88,7 +88,7 @@ FileSelectParams *ED_fileselect_ensure_active_params(SpaceFile *sfile) {
 		}
 
 		if (params->dir[0]) {
-			LIB_path_absolute(params->dir, sizeof(params->dir), rosefile_path);
+			LIB_path_absolute(params->dir, sizeof(params->dir), params->dir);
 			LIB_path_normalize_unc(params->dir, sizeof(params->dir));
 		}
 

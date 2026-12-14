@@ -434,11 +434,11 @@ ROSE_INLINE void wm_draw_window_offscreen(rContext *C, wmWindow *window) {
 	LISTBASE_FOREACH(ARegion *, region, &screen->regionbase) {
 		const bool ignore_visibility = (region->flag & (RGN_FLAG_DYNAMIC_SIZE | RGN_FLAG_TOO_SMALL | RGN_FLAG_HIDDEN)) != 0;
 		if (region->visible || ignore_visibility) {
-			CTX_wm_region_set(C, region);
+			CTX_wm_region_popup_set(C, region);
 			ED_region_do_layout(C, region);
 		}
 	}
-	CTX_wm_region_set(C, NULL);
+	CTX_wm_region_popup_set(C, NULL);
 
 	/** Draw menus into their own frame-buffer. */
 	LISTBASE_FOREACH(ARegion *, region, &screen->regionbase) {
@@ -633,7 +633,7 @@ static bool wm_draw_update_test_window(Main *main, rContext *C, WindowManager *w
 		 * \note If more than one window wants to be drawn we will ONLY allow
 		 * the windows that do not have the RGN_FLAG_ALWAYS_REDRAW reason to redraw!
 		 */
-		if (wm_draw_update_test_window_internal(main, C, wm, win, false)) {
+		if (true || wm_draw_update_test_window_internal(main, C, wm, win, false)) {
 			total_drawable_windows++;
 		}
 	}

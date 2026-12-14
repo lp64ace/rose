@@ -42,7 +42,7 @@ ROSE_INLINE void file_panel_execution_cancel_button(uiLayout *layout) {
 		wmOperatorType *ot = WM_operatortype_find("FILE_OT_cancel", false);
 
 		uiBut *but = uiDefBut(block, BUTTP1(UI_BTYPE_BUT), "Cancel", 0, 0, 5 * UI_UNIT_X, UI_UNIT_Y, NULL, 0, 0);
-		UI_but_op_set(but, ot);
+		UI_but_operator_set(but, ot, OP_EXEC_DEFAULT, NULL);
 	}
 }
 
@@ -56,7 +56,7 @@ ROSE_INLINE void file_panel_execution_execute_button(uiLayout *layout, const cha
 		wmOperatorType *ot = WM_operatortype_find("FILE_OT_execute", false);
 
 		uiBut *but = uiDefBut(block, BUTTP1(UI_BTYPE_BUT), name, 0, 0, 5 * UI_UNIT_X, UI_UNIT_Y, NULL, 0, 0);
-		UI_but_op_set(but, ot);
+		UI_but_operator_set(but, ot, OP_EXEC_DEFAULT, NULL);
 	}
 }
 
@@ -74,9 +74,15 @@ ROSE_INLINE void file_panel_execution_buttons_draw(const rContext *C, Panel *pan
 	if ((block = UI_layout_block(panel->layout))) {
 		uiLayout *col = UI_layout_col(panel->layout, 0);
 
+		UI_layout_separator(col, 1.0f, UI_BTYPE_SEPR);
+
 		uiLayout *row;
-		if ((row = UI_layout_row(col, BORDERPADDING))) {
+		if ((row = UI_layout_row(col, 0))) {
+			UI_layout_separator(row, 1.0f, UI_BTYPE_SEPR);
+
 			but = uiDefBut_RNA(block, UI_BTYPE_TEXT, "", 0, 0, 0, UI_UNIT_Y, &ptr, "filename", 0, 0, 0);
+
+			UI_layout_separator(row, 1.0f, UI_BTYPE_SEPR);
 
 			uiLayout *subrow;
 			if ((subrow = UI_layout_row(row, BORDERPADDING))) {
@@ -96,6 +102,62 @@ void file_execute_region_panels_register(ARegionType *art) {
 	pt->flag = PANEL_TYPE_NO_HEADER;
 	pt->poll = file_panel_operator_poll;
 	pt->draw = file_panel_execution_buttons_draw;
+	LIB_addtail(&art->paneltypes, pt);
+}
+
+/** \} */
+
+/* -------------------------------------------------------------------- */
+/** \name File Panels (Directory Path)
+ * \{ */
+
+ROSE_INLINE void file_panel_header_buttons_draw(const rContext *C, Panel *panel) {
+	Screen *screen = CTX_wm_screen(C);
+	ScrArea *area = CTX_wm_area(C);
+	ARegion *region = CTX_wm_region(C);
+
+	wmOperatorType *ot_prev = WM_operatortype_find("FILE_OT_file_previous", true);
+	wmOperatorType *ot_next = WM_operatortype_find("FILE_OT_file_next", true);
+	wmOperatorType *ot_parent = WM_operatortype_find("FILE_OT_file_parent", true);
+	wmOperatorType *ot_refresh = WM_operatortype_find("FILE_OT_file_refresh", true);
+
+	SpaceFile *file = CTX_wm_space_file(C);
+	FileSelectParams *params = ED_fileselect_get_active_params(file);
+	PointerRNA ptr = RNA_pointer_create_discrete(&screen->id, &RNA_FileSelectParams, params);
+
+	uiBut *but;
+	uiBlock *block;
+	if ((block = UI_layout_block(panel->layout))) {
+		uiLayout *row = UI_layout_row(panel->layout, 0);
+
+		UI_layout_separator(row, 1.0f, UI_BTYPE_SEPR);
+
+		if (uiLayout *subrow = UI_layout_row(row, 0)) {
+			but = uiDefIconBut(block, BUTTP1(UI_BTYPE_BUT), ICON_BACK, 0, 0, UI_UNIT_X, UI_UNIT_Y, NULL, 0, 0);
+			UI_but_operator_set(but, ot_prev, OP_EXEC_DEFAULT, NULL);
+			but = uiDefIconBut(block, BUTTP1(UI_BTYPE_BUT), ICON_FORWARD, 0, 0, UI_UNIT_X, UI_UNIT_Y, NULL, 0, 0);
+			UI_but_operator_set(but, ot_prev, OP_EXEC_DEFAULT, NULL);
+			but = uiDefIconBut(block, BUTTP1(UI_BTYPE_BUT), ICON_FILE_PARENT, 0, 0, UI_UNIT_X, UI_UNIT_Y, NULL, 0, 0);
+			UI_but_operator_set(but, ot_prev, OP_EXEC_DEFAULT, NULL);
+			but = uiDefIconBut(block, BUTTP1(UI_BTYPE_BUT), ICON_FILE_REFRESH, 0, 0, UI_UNIT_X, UI_UNIT_Y, NULL, 0, 0);
+			UI_but_operator_set(but, ot_prev, OP_EXEC_DEFAULT, NULL);
+		}
+
+		UI_layout_separator(row, 1.0f, UI_BTYPE_SEPR);
+
+		uiDefBut_RNA(block, UI_BTYPE_TEXT, "", 0, 0, 0, UI_UNIT_Y, &ptr, "directory", 0, 0, 0);
+
+		UI_layout_separator(row, 1.0f, UI_BTYPE_SEPR);
+	}
+}
+
+void file_header_region_panels_register(ARegionType *art) {
+	PanelType *pt = static_cast<PanelType *>(MEM_callocN(sizeof(PanelType), "SpaceFile::PanelType::Header"));
+	LIB_strcpy(pt->idname, ARRAY_SIZE(pt->idname), "FILE_PT_directory_path");
+	LIB_strcpy(pt->label, ARRAY_SIZE(pt->label), "Directory Path");
+	pt->flag = PANEL_TYPE_NO_HEADER;
+	pt->poll = file_panel_operator_poll;
+	pt->draw = file_panel_header_buttons_draw;
 	LIB_addtail(&art->paneltypes, pt);
 }
 

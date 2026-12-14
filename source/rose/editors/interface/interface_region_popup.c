@@ -212,6 +212,14 @@ ROSE_STATIC void ui_popup_block_position(wmWindow *window, ARegion *butregion, u
 	}
 
 	LIB_rctf_translate(&block->rect, offset_x, offset_y);
+
+	/* Keep a list of these, needed for pull-down menus. */
+	uiSafetyRect *saferct = MEM_callocN(sizeof(uiSafetyRect), __func__);
+	saferct->parent = butrct;
+	saferct->safety = block->safety;
+	LIB_freelistN(&block->saferct);
+	LIB_duplicatelist(&block->saferct, &but->block->saferct);
+	LIB_addhead(&block->saferct, saferct);
 }
 
 /** \} */
@@ -613,6 +621,12 @@ ROSE_STATIC uiBlock *ui_popup_block_refresh(rContext *C, uiPopupBlockHandle *han
 		ui_popup_block_position(window, butregion, but, block);
 		handle->direction = block->direction;
 	}
+	else {
+		/* Keep a list of these, needed for pull-down menus. */
+		uiSafetyRect *saferct = MEM_callocN(sizeof(uiSafetyRect), __func__);
+		saferct->safety = block->safety;
+		LIB_addhead(&block->saferct, saferct);
+	}
 
 	 /* Add an offset to draw the popover arrow. */
 	if ((block->flag & UI_BLOCK_POPOVER) && ELEM(block->direction, UI_DIR_UP, UI_DIR_DOWN)) {
@@ -729,8 +743,18 @@ uiPopupBlockHandle *ui_popup_block_create(rContext *C, ARegion *butregion, uiBut
 
 	UI_region_handlers_add(&region->handlers);
 
+	ARegion *region_popup_prev = NULL;
+	if (refresh) {
+		region_popup_prev = CTX_wm_region_popup(C);
+		CTX_wm_region_popup_set(C, region);
+	}
+
 	uiBlock *block = ui_popup_block_refresh(C, handle, butregion, but);
 	handle = block->handle;
+
+	if (refresh) {
+		CTX_wm_region_popup_set(C, region_popup_prev);
+	}
 
 	return handle;
 }

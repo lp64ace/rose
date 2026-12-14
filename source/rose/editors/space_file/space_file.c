@@ -34,19 +34,19 @@
 ROSE_INLINE SpaceLink *file_create(const ScrArea *area) {
 	SpaceFile *file = MEM_callocN(sizeof(SpaceFile), "SpaceLink::SpaceFile");
 
-	// Header
-	{
-		ARegion *region = MEM_callocN(sizeof(ARegion), "SpaceFile::Header");
-		LIB_addtail(&file->regionbase, region);
-		region->regiontype = RGN_TYPE_HEADER;
-		region->alignment = RGN_ALIGN_TOP;
-	}
 	// Tools Region
 	{
 		ARegion *region = MEM_callocN(sizeof(ARegion), "SpaceFile::Tools");
 		LIB_addtail(&file->regionbase, region);
 		region->regiontype = RGN_TYPE_TOOLS;
 		region->alignment = RGN_ALIGN_LEFT;
+	}
+	// Header
+	{
+		ARegion *region = MEM_callocN(sizeof(ARegion), "SpaceFile::Header");
+		LIB_addtail(&file->regionbase, region);
+		region->regiontype = RGN_TYPE_HEADER;
+		region->alignment = RGN_ALIGN_TOP;
 	}
 	// UI List Region
 	{
@@ -116,13 +116,29 @@ ROSE_INLINE void file_exit(WindowManager *wm, ScrArea *area) {
 /** \name File Header Region Methods
  * \{ */
 
+ROSE_INLINE void file_header_region_init(WindowManager *wm, ARegion *region) {
+	wmKeyMap *keymap;
+
+	ED_region_header_init(wm, region);
+
+	keymap = WM_keymap_ensure(wm->runtime->defaultconf, "File Browser", SPACE_FILE, RGN_TYPE_WINDOW);
+	// WM_event_add_keymap_handler_v2d_mask(&region->handlers, keymap);
+}
+
+ROSE_INLINE void file_header_region_draw(const rContext *C, ARegion *region) {
+	ED_region_header_draw(C, region);
+}
+
+ROSE_INLINE void file_header_region_layout(const rContext *C, ARegion *region) {
+}
+
 /** \} */
 
 /* -------------------------------------------------------------------- */
 /** \name File Execute Region Methods
  * \{ */
 
-static void file_execution_region_init(WindowManager *wm, ARegion *region) {
+ROSE_INLINE void file_execution_region_init(WindowManager *wm, ARegion *region) {
 	wmKeyMap *keymap;
 
 	ED_region_panels_init(wm, region);
@@ -130,10 +146,10 @@ static void file_execution_region_init(WindowManager *wm, ARegion *region) {
 
 	/* own keymap */
 	keymap = WM_keymap_ensure(wm->runtime->defaultconf, "File Browser", SPACE_FILE, RGN_TYPE_WINDOW);
-	// WM_event_add_keymap_handler_v2d_mask(&region->runtime->handlers, keymap);
+	// WM_event_add_keymap_handler_v2d_mask(&region->handlers, keymap);
 }
 
-static void file_execution_region_draw(const rContext *C, ARegion *region) {
+ROSE_INLINE void file_execution_region_draw(const rContext *C, ARegion *region) {
 	ED_region_panels_do_draw(C, region);
 }
 
@@ -179,10 +195,12 @@ void ED_spacetype_file() {
 		ARegionType *art = MEM_callocN(sizeof(ARegionType), "File::ARegionType::Header");
 		LIB_addtail(&st->regiontypes, art);
 		art->regionid = RGN_TYPE_HEADER;
-		art->draw = ED_region_header_draw;
-		art->init = ED_region_header_init;
+		art->layout = file_header_region_layout;
+		art->draw = file_header_region_draw;
+		art->init = file_header_region_init;
 		art->exit = ED_region_header_exit;
 		art->keymapflag = ED_KEYMAP_UI;
+		file_header_region_panels_register(art);
 	}
 	// Execute
 	{

@@ -134,6 +134,7 @@ typedef struct wmEventHandler_UI {
 	struct {
 		struct ScrArea *area;
 		struct ARegion *region;
+		struct ARegion *region_popup;
 	} context;
 } wmEventHandler_UI;
 

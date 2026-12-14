@@ -107,6 +107,7 @@ typedef struct uiBlock {
 	char *name;
 	bool active;
 	bool closed;
+	bool auto_open;
 
 	rctf rect;
 	int flag;
@@ -549,7 +550,6 @@ enum {
 	UI_BUT_LINE_VERTICAL = 1 << 0,
 };
 
-void UI_but_op_set(struct uiBut *but, struct wmOperatorType *ot);
 void UI_but_row_set(struct uiBut *but, int row);
 
 /**

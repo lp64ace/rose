@@ -800,6 +800,7 @@ static eHandlerActionFlag wm_handler_fileselect_do(rContext *C, ListBase *handle
 ROSE_INLINE eHandlerActionFlag wm_handler_ui_call(rContext *C, wmEventHandler_UI *handler, wmEvent *event) {
 	ScrArea *area = CTX_wm_area(C);
 	ARegion *region = CTX_wm_region(C);
+	ARegion *region_popup = CTX_wm_region_popup(C);
 
 	/* UI code doesn't handle return values - it just always returns break.
 	 * to make the #DBL_CLICK conversion work, we just don't send this to UI, except mouse clicks. */
@@ -817,16 +818,21 @@ ROSE_INLINE eHandlerActionFlag wm_handler_ui_call(rContext *C, wmEventHandler_UI
 	if (handler->context.region) {
 		CTX_wm_region_set(C, handler->context.region);
 	}
+	if (handler->context.region_popup) {
+		CTX_wm_region_set(C, handler->context.region_popup);
+	}
 
 	int retval = handler->handle_fn(C, event, handler->user_data);
 
 	if (retval != WM_UI_HANDLER_BREAK) {
 		CTX_wm_area_set(C, area);
 		CTX_wm_region_set(C, region);
+		CTX_wm_region_popup_set(C, region_popup);
 	}
 	else {
 		CTX_wm_area_set(C, NULL);
 		CTX_wm_region_set(C, NULL);
+		CTX_wm_region_popup_set(C, NULL);
 	}
 
 	if (retval == WM_UI_HANDLER_BREAK) {
@@ -1008,10 +1014,18 @@ void WM_do_handlers(rContext *C) {
 			CTX_wm_area_set(C, area_event_inside(C, evt->mouse_xy));
 			CTX_wm_region_set(C, region_event_inside(C, evt->mouse_xy));
 
+			Screen *screen = WM_window_get_active_screen(window);
+
 			wm_window_make_drawable(wm, window);
 
-			Screen *screen = WM_window_get_active_screen(window);
+			wm_region_mouse_co(C, evt);
+
 			CTX_wm_screen_set(C, screen);
+
+			if ((action & WM_HANDLER_BREAK) == 0) {
+				/** First we do priority handlers, modal + some limited key-maps. */
+				action |= wm_handlers_do(C, evt, &window->modalhandlers);
+			}
 
 			LISTBASE_FOREACH_MUTABLE(ARegion *, region, &screen->regionbase) {
 				if (!LIB_haslink(&screen->regionbase, region)) {
@@ -1025,11 +1039,6 @@ void WM_do_handlers(rContext *C) {
 			}
 
 			wm_region_mouse_co(C, evt);
-
-			if ((action & WM_HANDLER_BREAK) == 0) {
-				/** First we do priority handlers, modal + some limited key-maps. */
-				action |= wm_handlers_do(C, evt, &window->modalhandlers);
-			}
 
 			if ((action & WM_HANDLER_BREAK) == 0) {
 				if (evt->type == MOUSEMOVE) {
@@ -1091,7 +1100,6 @@ void WM_do_handlers(rContext *C) {
 			window->flag &= ~WINDOW_ADD_MOUSE_MOVE;
 		}
 
-		CTX_wm_screen_set(C, NULL);
 		CTX_wm_window_set(C, NULL);
 	}
 }

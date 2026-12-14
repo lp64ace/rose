@@ -21,6 +21,14 @@ void file_execute_region_panels_register(struct ARegionType *art);
 /** \} */
 
 /* -------------------------------------------------------------------- */
+/** \name File Panels (Directory Path)
+ * \{ */
+
+void file_header_region_panels_register(struct ARegionType *art);
+
+/** \} */
+
+/* -------------------------------------------------------------------- */
 /** \name File Operators
  * \{ */
 

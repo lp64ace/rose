@@ -27,10 +27,12 @@ wmEventHandler_UI *WM_event_add_ui_handler(const rContext *C, ListBase *handlers
 	if (C) {
 		handler->context.area = CTX_wm_area(C);
 		handler->context.region = CTX_wm_region(C);
+		handler->context.region_popup = CTX_wm_region_popup(C);
 	}
 	else {
 		handler->context.area = NULL;
 		handler->context.region = NULL;
+		handler->context.region_popup = NULL;
 	}
 
 	ROSE_assert((flag & WM_HANDLER_DO_FREE) == 0);
@@ -169,18 +171,23 @@ void WM_event_remove_handlers(rContext *C, ListBase *handlers) {
 
 			ScrArea *area_prev = CTX_wm_area(C);
 			ARegion *region_prev = CTX_wm_region(C);
+			ARegion *region_popup_prev = CTX_wm_region_popup(C);
 
 			if (handler->context.area) {
 				CTX_wm_area_set(C, handler->context.area);
 			}
-			else {
+			if (handler->context.region) {
 				CTX_wm_region_set(C, handler->context.region);
+			}
+			if (handler->context.region_popup) {
+				CTX_wm_region_popup_set(C, handler->context.region_popup);
 			}
 
 			if (handler->remove_fn) {
 				handler->remove_fn(C, handler->user_data);
 			}
 
+			CTX_wm_region_popup_set(C, region_popup_prev);
 			CTX_wm_region_set(C, region_prev);
 			CTX_wm_area_set(C, area_prev);
 		}

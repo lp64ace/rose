@@ -188,6 +188,8 @@ void ui_but_execute_end(rContext *C, ARegion *region, uiBut *but, void *active_b
 typedef struct uiAfterFunc {
 	struct uiAfterFunc *prev, *next;
 
+	char *rename_orig;
+
 	int retval;
 
 	wmOperatorType *op_type;
@@ -249,6 +251,10 @@ ROSE_INLINE void ui_apply_but_funcs_after(rContext *C) {
 		if (after.rna_pointer.data) {
 			RNA_property_update(C, &after.rna_pointer, after.rna_property);
 		}
+
+		if (after.rename_orig) {
+			MEM_freeN(after.rename_orig);
+		}
 	}
 }
 
@@ -271,6 +277,8 @@ static void ui_apply_but_func(rContext *C, uiBut *but) {
 	}
 
 	uiAfterFunc *after = ui_afterfunc_new();
+
+	after->rename_orig = but->rename_orig;
 
 	after->retval = but->retval;
 
@@ -382,6 +390,9 @@ ROSE_STATIC void ui_apply_but(rContext *C, uiBlock *block, uiBut *but, uiHandleB
 		case UI_BTYPE_MENU:
 		case UI_BTYPE_PULLDOWN: {
 			ui_apply_but_BLOCK(C, but, data);
+		} break;
+		case UI_BTYPE_TEXT: {
+			ui_apply_but_TEXT(C, but, data);
 		} break;
 	}
 
@@ -1941,7 +1952,26 @@ ROSE_STATIC void foreach_semi_modal_but_as_active(rContext *C, ARegion *region, 
 /** \name Menu Scroll
  * \{ */
 
-static char ui_menu_scroll_test(uiBlock *block, int my) {
+ROSE_STATIC void ui_mouse_motion_keynav_init(uiKeyNavLock *keynav, const wmEvent *event) {
+	keynav->is_keynav = true;
+	copy_v2_v2_int(keynav->event_xy, event->mouse_xy);
+}
+
+ROSE_STATIC bool ui_mouse_motion_keynav_test(uiKeyNavLock *keynav, const wmEvent *event) {
+	if (keynav->is_keynav && (len_v2v2_int(keynav->event_xy, event->mouse_xy) > 8)) {
+		keynav->is_keynav = false;
+	}
+
+	return keynav->is_keynav;
+}
+
+/** \} */
+
+/* -------------------------------------------------------------------- */
+/** \name Menu Scroll
+ * \{ */
+
+ROSE_STATIC char ui_menu_scroll_test(uiBlock *block, int my) {
 	if (block->flag & (UI_BLOCK_CLIPTOP | UI_BLOCK_CLIPBOTTOM)) {
 		if (block->flag & UI_BLOCK_CLIPTOP) {
 			if (my > block->rect.ymax - UI_MENU_SCROLL_MOUSE) {
@@ -2156,6 +2186,7 @@ ROSE_STATIC int ui_handle_button_event(rContext *C, const wmEvent *evt, uiBut *b
 					uiBut *over = ui_but_find_mouse_over_ex(region, evt->mouse_xy);
 
 					if (over && over->active != data) {
+						data->cancel = true;
 						button_activate_state(C, but, BUTTON_STATE_EXIT);
 					}
 					break;
@@ -2353,16 +2384,16 @@ ROSE_STATIC int ui_handler_region_menu(rContext *C, const wmEvent *evt, void *us
 		else if (data->state == BUTTON_STATE_MENU_OPEN) {
 			if (data->menu) {
 				retval = ui_handle_menus_recursive(C, evt, data->menu, 0, false, false, false);
+			}
 
-				/* handle events for the activated button */
-				if ((data->menu && (retval == WM_UI_HANDLER_CONTINUE))) {
-					if (data->menu && data->menu->menuretval) {
-						ui_handle_button_return_submenu(C, evt, but);
-						retval = WM_UI_HANDLER_BREAK;
-					}
-					else {
-						retval = ui_handle_button_event(C, evt, but);
-					}
+			/* handle events for the activated button */
+			if ((data->menu && (retval == WM_UI_HANDLER_CONTINUE))) {
+				if (data->menu && data->menu->menuretval) {
+					ui_handle_button_return_submenu(C, evt, but);
+					retval = WM_UI_HANDLER_BREAK;
+				}
+				else {
+					retval = ui_handle_button_event(C, evt, but);
 				}
 			}
 		}
@@ -2392,6 +2423,46 @@ ROSE_STATIC int ui_handler_region_menu(rContext *C, const wmEvent *evt, void *us
 	}
 
 	/* we block all events, this is modal interaction */
+	return WM_UI_HANDLER_BREAK;
+}
+
+ROSE_STATIC int ui_handle_menu_return_submenu(rContext *C, const wmEvent *event, uiPopupBlockHandle *menu) {
+	ARegion *region = menu->region;
+	uiBlock *block = (uiBlock *)region->uiblocks.first;
+
+	uiBut *but = ui_region_find_active_but(region);
+
+	ROSE_assert(but);
+
+	uiHandleButtonData *data = but->active;
+	uiPopupBlockHandle *submenu = data->menu;
+
+	if (submenu->menuretval) {
+		bool update;
+
+		/* first decide if we want to close our own menu cascading, if
+		 * so pass on the sub menu return value to our own menu handle */
+		if ((submenu->menuretval & RETURN_OK) || (submenu->menuretval & RETURN_CANCEL)) {
+			if (!(block->flag & UI_BLOCK_KEEP_OPEN)) {
+				menu->menuretval = submenu->menuretval;
+				menu->butretval = data->retval;
+			}
+		}
+
+		update = (submenu->menuretval & RETURN_UPDATE) != 0;
+
+		/* now let activated button in this menu exit, which
+		 * will actually close the submenu too */
+		ui_handle_button_return_submenu(C, event, but);
+
+		if (update) {
+			submenu->menuretval = 0;
+		}
+	}
+
+	if (menu->menuretval) {
+		return WM_UI_HANDLER_CONTINUE;
+	}
 	return WM_UI_HANDLER_BREAK;
 }
 
@@ -2440,7 +2511,7 @@ ROSE_STATIC int ui_handle_menus_recursive(rContext *C, const wmEvent *event, uiP
 	if (retval == WM_UI_HANDLER_CONTINUE) {
 		if (submenu && submenu->menuretval) {
 			const bool do_ret_out_parent = (submenu->menuretval & RETURN_OUT_PARENT) != 0;
-			// retval = ui_handle_menu_return_submenu(C, event, menu);
+			retval = ui_handle_menu_return_submenu(C, event, menu);
 			submenu = NULL; /* hint not to use this, it may be freed by call above */
 			(void)submenu;
 			/* we may want to quit the submenu and handle the even in this menu,
@@ -2459,6 +2530,12 @@ ROSE_STATIC int ui_handle_menus_recursive(rContext *C, const wmEvent *event, uiP
 	}
 
 	return retval;
+}
+
+ROSE_STATIC void region_auto_open_clear(ARegion *region) {
+	LISTBASE_FOREACH(uiBlock *, block, &region->uiblocks) {
+		block->auto_open = false;
+	}
 }
 
 /**
@@ -2481,6 +2558,58 @@ ROSE_STATIC bool ui_menu_pass_event_to_parent_if_nonactive(uiPopupBlockHandle *m
 		return true;
 	}
 	return false;
+}
+
+ROSE_STATIC int ui_handle_menu_button(rContext *C, const wmEvent *event, uiPopupBlockHandle *menu) {
+	ARegion *region = menu->region;
+	uiBut *but = ui_region_find_active_but(region);
+
+	if (but) {
+		/* Its possible there is an active menu item NOT under the mouse,
+		 * in this case ignore mouse clicks outside the button (but Enter etc is accepted) */
+		if (event->value == KM_RELEASE) {
+			/* pass, needed so we can exit active menu-items when click-dragging out of them */
+		}
+		else if (!ui_block_is_menu(but->block)) {
+			/* pass, skip for dialogs */
+		}
+		else if (!ui_region_contains_point_px(but->active->region, event->mouse_xy)) {
+			/* Pass, needed to click-exit outside of non-floating menus. */
+			region_auto_open_clear(but->active->region);
+		}
+		else if (ISMOUSE_BUTTON(event->type)) {
+			if (!ui_but_contains_px(but, but->active->region, event->mouse_xy)) {
+				but = NULL;
+			}
+		}
+	}
+
+	int retval;
+	if (but) {
+		ScrArea *ctx_area = CTX_wm_area(C);
+		ARegion *ctx_region = CTX_wm_region(C);
+
+		if (menu->context.area) {
+			CTX_wm_area_set(C, menu->context.area);
+		}
+		if (menu->context.region) {
+			CTX_wm_region_set(C, menu->context.region);
+		}
+
+		retval = ui_handle_button_event(C, event, but);
+
+		if (menu->context.area) {
+			CTX_wm_area_set(C, ctx_area);
+		}
+		if (menu->context.region) {
+			CTX_wm_region_set(C, ctx_region);
+		}
+	}
+	else {
+		retval = ui_handle_button_over(C, event, region);
+	}
+
+	return retval;
 }
 
 ROSE_STATIC int ui_handle_menu_event(rContext *C, const wmEvent *event, uiPopupBlockHandle *menu, int level, const bool is_parent_inside, const bool is_parent_menu, const bool is_floating) {
@@ -2642,6 +2771,8 @@ ROSE_STATIC int ui_handle_menu_event(rContext *C, const wmEvent *event, uiPopupB
 								break;
 							}
 
+							ui_mouse_motion_keynav_init(&menu->keynav_state, event);
+
 							but = ui_region_find_active_but(region);
 							if (but) {
 								/* Apply scroll operation. */
@@ -2734,6 +2865,10 @@ ROSE_STATIC int ui_handle_menu_event(rContext *C, const wmEvent *event, uiPopupB
 			if (menu->menuretval) {
 				/* pass */
 			}
+			else if ((event->type == MOUSEMOVE) && ui_mouse_motion_keynav_test(&menu->keynav_state, event)) {
+				/* Don't handle the mouse-move if we're using key-navigation. */
+				retval = WM_UI_HANDLER_BREAK;
+			}
 			else if (event->type == EVT_ESCKEY && event->value == KM_PRESS) {
 				/* Escape cancels this and all preceding menus. */
 				menu->menuretval = RETURN_CANCEL;
@@ -2764,7 +2899,6 @@ ROSE_STATIC int ui_handle_menu_event(rContext *C, const wmEvent *event, uiPopupB
 				}
 			}
 			else {
-
 				/* check mouse moving outside of the menu */
 				if (inside == false && (block->flag & (UI_BLOCK_MOVEMOUSE_QUIT | UI_BLOCK_POPOVER))) {
 					uiSafetyRect *saferct;
@@ -2800,6 +2934,14 @@ ROSE_STATIC int ui_handle_menu_event(rContext *C, const wmEvent *event, uiPopupB
 
 			/* end switch */
 		}
+	}
+
+	/* if we are didn't handle the event yet, lets pass it on to
+	 * buttons inside this region. disabled inside check .. not sure
+	 * anymore why it was there? but it meant enter didn't work
+	 * for example when mouse was not over submenu */
+	if ((/* inside && */ (!menu->menuretval || (menu->menuretval & RETURN_UPDATE)) && retval == WM_UI_HANDLER_CONTINUE)) {
+		retval = ui_handle_menu_button(C, event, menu);
 	}
 
 	/* Don't handle double click events, re-handle as regular press/release. */
