@@ -102,6 +102,8 @@ ROSE_INLINE void file_refresh(const rContext *C, ScrArea *area) {
 	if (!sfile->files) {
 		// TODO!
 	}
+
+	ED_area_tag_redraw(area);
 }
 
 ROSE_INLINE void file_exit(WindowManager *wm, ScrArea *area) {

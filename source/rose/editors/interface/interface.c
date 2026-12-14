@@ -169,6 +169,9 @@ ROSE_INLINE bool ui_but_equals_old(const uiBut *but_new, const uiBut *but_old) {
 	if (but_new->op_type != but_old->op_type || but_new->op_context != but_old->op_context || but_new->op_pointer != but_old->op_pointer) {
 		return false;
 	}
+	if (but_new->func != but_old->func) {
+		return false;
+	}
 	if (but_new->block_create_func != but_old->block_create_func) {
 		return false;
 	}
@@ -400,6 +403,10 @@ ROSE_STATIC uiBut *ui_def_but(uiBlock *block, uiButtonTypeWithPointerType descr,
 
 	but->emboss = block->emboss;
 	but->block = block;
+
+	but->func = block->func;
+	but->func_arg1 = block->func_arg1;
+	but->func_arg2 = block->func_arg2;
 
 	but->position = -1;
 
@@ -1688,6 +1695,12 @@ void UI_block_region_set(uiBlock *block, ARegion *region) {
 		LIB_ghash_reinsert(region->runtime.block_name_map, block->name, block, NULL, NULL);
 	}
 	block->oldblock = oldblock;
+}
+
+void UI_block_func_set(uiBlock *block, uiButHandleFunc func, void *arg1, void *arg2) {
+	block->func = func;
+	block->func_arg1 = arg1;
+	block->func_arg2 = arg2;
 }
 
 void UI_block_translate(uiBlock *block, float dx, float dy) {

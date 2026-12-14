@@ -22,6 +22,7 @@ set(INC_SYS
 # Define Source Files
 
 set(SRC
+	file_draw.cc
 	file_intern.h
 	file_ops.cc
 	file_panels.cc

@@ -1022,7 +1022,7 @@ int ED_area_header_size_y(const ScrArea *area) {
 		return ED_area_global_size_y(area);
 	}
 
-	return UI_UNIT_Y;
+	return HEADERY;
 }
 
 int ED_area_header_switch_button(const rContext *C, uiBlock *block, int yco) {

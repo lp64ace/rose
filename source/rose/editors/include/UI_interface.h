@@ -62,6 +62,12 @@ enum {
 
 /** \} */
 
+typedef void (*uiMenuCreateFunc)(struct rContext *C, struct uiLayout *layout, void *arg1);
+typedef void (*uiMenuHandleFunc)(struct rContext *C, void *arg, int event);
+
+typedef void (*uiButHandleFunc)(struct rContext *C, void *arg1, void *arg2);
+typedef bool (*uiButHandleTextFunc)(struct rContext *C, struct uiBut *but, const char *edit);
+
 /* -------------------------------------------------------------------- */
 /** \name Drawing
  * Functions to draw various shapes, taking theme settings into account.
@@ -103,6 +109,10 @@ typedef struct uiBlock {
 	struct uiBlock *prev, *next;
 	struct uiBlock *oldblock;
 	struct Panel *panel;
+
+	uiButHandleFunc func;
+	void *func_arg1;
+	void *func_arg2;
 
 	char *name;
 	bool active;
@@ -175,6 +185,8 @@ void UI_block_end_ex(struct rContext *C, struct uiBlock *block, const int xy[2],
 void UI_block_end(struct rContext *C, struct uiBlock *block);
 void UI_block_draw(const struct rContext *C, struct uiBlock *block);
 void UI_block_region_set(struct uiBlock *block, struct ARegion *region);
+
+void UI_block_func_set(struct uiBlock *block, uiButHandleFunc func, void *arg1, void *arg2);
 
 void UI_block_translate(struct uiBlock *block, float dx, float dy);
 
@@ -284,12 +296,6 @@ enum {
 	/** Popup is ok to be handled. */
 	RETURN_POPUP_OK = 1 << 5,
 };
-
-typedef void (*uiMenuCreateFunc)(struct rContext *C, struct uiLayout *layout, void *arg1);
-typedef void (*uiMenuHandleFunc)(struct rContext *C, void *arg, int event);
-
-typedef void (*uiButHandleFunc)(struct rContext *C, struct uiBut *but, void *arg1, void *arg2);
-typedef bool (*uiButHandleTextFunc)(struct rContext *C, struct uiBut *but, const char *edit);
 
 typedef struct uiBlock *(*uiBlockCreateFunc)(struct rContext *C, struct ARegion *region, struct uiBut *but, void *arg);
 
@@ -403,6 +409,10 @@ typedef struct uiBut {
 
 	uiMenuCreateFunc menu_create_func;
 	uiBlockCreateFunc block_create_func;
+
+	uiButHandleFunc func;
+	void *func_arg1;
+	void *func_arg2;
 
 	/** N indicates that this needs to be freed, use #free_argN_func. */
 	void *argN;

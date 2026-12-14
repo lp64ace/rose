@@ -128,26 +128,30 @@ ROSE_INLINE void file_panel_header_buttons_draw(const rContext *C, Panel *panel)
 	uiBut *but;
 	uiBlock *block;
 	if ((block = UI_layout_block(panel->layout))) {
-		uiLayout *row = UI_layout_row(panel->layout, 0);
+		uiLayout *col = UI_layout_col(panel->layout, 0);
 
-		UI_layout_separator(row, 1.0f, UI_BTYPE_SEPR);
+		UI_layout_separator(col, 1.0f, UI_BTYPE_SEPR);
 
-		if (uiLayout *subrow = UI_layout_row(row, 0)) {
-			but = uiDefIconBut(block, BUTTP1(UI_BTYPE_BUT), ICON_BACK, 0, 0, UI_UNIT_X, UI_UNIT_Y, NULL, 0, 0);
-			UI_but_operator_set(but, ot_prev, OP_EXEC_DEFAULT, NULL);
-			but = uiDefIconBut(block, BUTTP1(UI_BTYPE_BUT), ICON_FORWARD, 0, 0, UI_UNIT_X, UI_UNIT_Y, NULL, 0, 0);
-			UI_but_operator_set(but, ot_prev, OP_EXEC_DEFAULT, NULL);
-			but = uiDefIconBut(block, BUTTP1(UI_BTYPE_BUT), ICON_FILE_PARENT, 0, 0, UI_UNIT_X, UI_UNIT_Y, NULL, 0, 0);
-			UI_but_operator_set(but, ot_prev, OP_EXEC_DEFAULT, NULL);
-			but = uiDefIconBut(block, BUTTP1(UI_BTYPE_BUT), ICON_FILE_REFRESH, 0, 0, UI_UNIT_X, UI_UNIT_Y, NULL, 0, 0);
-			UI_but_operator_set(but, ot_prev, OP_EXEC_DEFAULT, NULL);
+		if (uiLayout *row = UI_layout_row(col, 0)) {
+			UI_layout_separator(row, 1.0f, UI_BTYPE_SEPR);
+
+			if (uiLayout *subrow = UI_layout_row(row, 0)) {
+				but = uiDefIconBut(block, BUTTP1(UI_BTYPE_BUT), ICON_BACK, 0, 0, UI_UNIT_X, UI_UNIT_Y, NULL, 0, 0);
+				UI_but_operator_set(but, ot_prev, OP_EXEC_DEFAULT, NULL);
+				but = uiDefIconBut(block, BUTTP1(UI_BTYPE_BUT), ICON_FORWARD, 0, 0, UI_UNIT_X, UI_UNIT_Y, NULL, 0, 0);
+				UI_but_operator_set(but, ot_prev, OP_EXEC_DEFAULT, NULL);
+				but = uiDefIconBut(block, BUTTP1(UI_BTYPE_BUT), ICON_FILE_PARENT, 0, 0, UI_UNIT_X, UI_UNIT_Y, NULL, 0, 0);
+				UI_but_operator_set(but, ot_prev, OP_EXEC_DEFAULT, NULL);
+				but = uiDefIconBut(block, BUTTP1(UI_BTYPE_BUT), ICON_FILE_REFRESH, 0, 0, UI_UNIT_X, UI_UNIT_Y, NULL, 0, 0);
+				UI_but_operator_set(but, ot_prev, OP_EXEC_DEFAULT, NULL);
+			}
+
+			UI_layout_separator(row, 1.0f, UI_BTYPE_SEPR);
+			UI_block_func_set(block, file_draw_check_cb, NULL, NULL);
+			uiDefBut_RNA(block, UI_BTYPE_TEXT, "", 0, 0, 0, UI_UNIT_Y, &ptr, "directory", 0, 0, 0);
+			UI_block_func_set(block, NULL, NULL, NULL);
+			UI_layout_separator(row, 1.0f, UI_BTYPE_SEPR);
 		}
-
-		UI_layout_separator(row, 1.0f, UI_BTYPE_SEPR);
-
-		uiDefBut_RNA(block, UI_BTYPE_TEXT, "", 0, 0, 0, UI_UNIT_Y, &ptr, "directory", 0, 0, 0);
-
-		UI_layout_separator(row, 1.0f, UI_BTYPE_SEPR);
 	}
 }
 

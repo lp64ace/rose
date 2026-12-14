@@ -2,12 +2,136 @@
 #include "KER_global.h"
 #include "KER_main.h"
 
+#include "RNA_access.h"
+
+#include "ED_screen.h"
+
 #include "LIB_string.h"
 #include "LIB_path_utils.h"
 
 #include "WM_api.h"
 
 #include "file_intern.h"
+
+/* -------------------------------------------------------------------- */
+/** \name Operator Utilities
+ * \{ */
+
+void file_sfile_to_operator_ex(rContext *C, Main *main, wmOperator *op, SpaceFile *sfile, char *filepath) {
+	ScrArea *area = CTX_wm_area(C);
+
+	FileSelectParams *params = ED_fileselect_get_active_params(sfile);
+	PropertyRNA *prop;
+	char dir[FILE_MAX];
+
+	LIB_strcpy(dir, sizeof(dir), params->dir);
+
+	/* XXX, not real length */
+	if (params->file[0]) {
+		LIB_path_join(filepath, FILE_MAX, params->dir, params->file);
+	}
+	else {
+		LIB_strcpy(filepath, FILE_MAX, dir);
+	}
+
+	if ((prop = RNA_struct_find_property(op->ptr, "relative_path"))) {
+		if (RNA_property_boolean_get(op->ptr, prop)) {
+			LIB_path_rel(filepath, KER_main_rosefile_path(main));
+			LIB_path_rel(dir, KER_main_rosefile_path(main));
+		}
+	}
+
+	char value[FILE_MAX];
+	if ((prop = RNA_struct_find_property(op->ptr, "filename"))) {
+		RNA_property_string_get(op->ptr, prop, value);
+		RNA_property_string_set(op->ptr, prop, params->file);
+		if (RNA_property_update_check(prop) && !STREQ(params->file, value)) {
+			RNA_property_update(C, op->ptr, prop);
+			ED_area_tag_refresh(area);
+		}
+	}
+	if ((prop = RNA_struct_find_property(op->ptr, "directory"))) {
+		RNA_property_string_get(op->ptr, prop, value);
+		RNA_property_string_set(op->ptr, prop, dir);
+		if (RNA_property_update_check(prop) && !STREQ(dir, value)) {
+			RNA_property_update(C, op->ptr, prop);
+			ED_area_tag_refresh(area);
+		}
+	}
+	if ((prop = RNA_struct_find_property(op->ptr, "filepath"))) {
+		RNA_property_string_get(op->ptr, prop, value);
+		RNA_property_string_set(op->ptr, prop, filepath);
+		if (RNA_property_update_check(prop) && !STREQ(filepath, value)) {
+			RNA_property_update(C, op->ptr, prop);
+			ED_area_tag_refresh(area);
+		}
+	}
+}
+
+void file_sfile_to_operator(rContext *C, Main *main, wmOperator *op, SpaceFile *sfile) {
+	char filepath_dummy[FILE_MAX];
+	file_sfile_to_operator_ex(C, main, op, sfile, filepath_dummy);
+}
+
+void file_operator_to_sfile(Main *main, SpaceFile *sfile, wmOperator *op) {
+	FileSelectParams *params = ED_fileselect_get_active_params(sfile);
+	PropertyRNA *prop;
+
+	/* If neither of the above are set, split the filepath back */
+	if ((prop = RNA_struct_find_property(op->ptr, "filepath"))) {
+		char filepath[FILE_MAX];
+		RNA_property_string_get(op->ptr, prop, filepath);
+		LIB_path_split_dir_file(filepath, params->dir, sizeof(params->dir), params->file, sizeof(params->file));
+	}
+	else {
+		if ((prop = RNA_struct_find_property(op->ptr, "filename"))) {
+			RNA_property_string_get(op->ptr, prop, params->file);
+		}
+		if ((prop = RNA_struct_find_property(op->ptr, "directory"))) {
+			RNA_property_string_get(op->ptr, prop, params->dir);
+		}
+	}
+
+	/* we could check for relative_path property which is used when converting
+	 * in the other direction but doesn't hurt to do this every time */
+	LIB_path_absolute(params->dir, sizeof(params->dir), params->dir);
+
+	/* XXX, files and dirs updates missing, not really so important though */
+}
+
+ROSE_INLINE void file_draw_check_ex(rContext *C, ScrArea *area) {
+	/* May happen when manipulating non-active spaces. */
+	if (area->spacetype != SPACE_FILE) {
+		return;
+	}
+	SpaceFile *sfile = static_cast<SpaceFile *>(area->spacedata.first);
+	wmOperator *op = sfile->op;
+	if (op) { /* fail on reload */
+		if (op->type->check) {
+			Main *main = CTX_data_main(C);
+			file_sfile_to_operator(C, main, op, sfile);
+
+			/* redraw */
+			if (op->type->check(C, op)) {
+				file_operator_to_sfile(main, sfile, op);
+
+				/* redraw, else the changed settings won't get updated */
+				ED_area_tag_redraw(area);
+			}
+		}
+	}
+}
+
+void file_draw_check_cb(rContext *C, void *arg1, void *arg2) {
+	file_draw_check(C);
+}
+
+void file_draw_check(rContext *C) {
+	ScrArea *area = CTX_wm_area(C);
+	file_draw_check_ex(C, area);
+}
+
+/** \} */
 
 /* -------------------------------------------------------------------- */
 /** \name File Operators (Common)
@@ -90,7 +214,7 @@ ROSE_STATIC bool file_execute(rContext *C, SpaceFile *sfile) {
 
 		sfile->op = NULL;
 
-		// file_sfile_to_operator_ex(C, main, op, sfile, filepath);
+		file_sfile_to_operator_ex(C, main, op, sfile, filepath);
 
 		WM_event_fileselect_event(CTX_wm_manager(C), op, EVT_FILESELECT_EXEC);
 	}

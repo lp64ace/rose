@@ -192,6 +192,10 @@ typedef struct uiAfterFunc {
 
 	int retval;
 
+	uiButHandleFunc func;
+	void *func_arg1;
+	void *func_arg2;
+
 	wmOperatorType *op_type;
 	PointerRNA *op_ptr;
 	eOpCallContext op_ctx;
@@ -252,6 +256,10 @@ ROSE_INLINE void ui_apply_but_funcs_after(rContext *C) {
 			RNA_property_update(C, &after.rna_pointer, after.rna_property);
 		}
 
+		if (after.func) {
+			after.func(C, after.func_arg1, after.func_arg2);
+		}
+
 		if (after.rename_orig) {
 			MEM_freeN(after.rename_orig);
 		}
@@ -262,7 +270,7 @@ ROSE_INLINE void ui_apply_but_funcs_after(rContext *C) {
  * Check if a #uiAfterFunc is needed for this button.
  */
 static bool ui_afterfunc_check(const uiBlock *block, const uiBut *but) {
-	return (but->op_type || but->rna_property);
+	return (but->op_type || but->rna_property || but->func);
 }
 
 /**
@@ -277,6 +285,17 @@ static void ui_apply_but_func(rContext *C, uiBut *but) {
 	}
 
 	uiAfterFunc *after = ui_afterfunc_new();
+
+	if (but->func && ELEM(but, but->func_arg1, but->func_arg2)) {
+		/* exception, this will crash due to removed button otherwise */
+		but->func(C, but->func_arg1, but->func_arg2);
+	}
+	else {
+		after->func = but->func;
+	}
+
+	after->func_arg1 = but->func_arg1;
+	after->func_arg2 = but->func_arg2;
 
 	after->rename_orig = but->rename_orig;
 

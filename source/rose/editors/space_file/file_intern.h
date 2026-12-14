@@ -5,12 +5,25 @@
 
 #include "ED_fileselect.h"
 
+struct rContext;
 struct ARegionType;
 struct wmOperatorType;
 
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+/* -------------------------------------------------------------------- */
+/** \name File Draw
+ * \{ */
+
+/**
+ * For use with; #block_func_set.
+ */
+void file_draw_check_cb(struct rContext *C, void *arg1, void *arg2);
+void file_draw_check(struct rContext *C);
+
+/** \} */
 
 /* -------------------------------------------------------------------- */
 /** \name File Panels
