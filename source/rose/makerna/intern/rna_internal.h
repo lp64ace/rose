@@ -108,8 +108,18 @@ typedef struct RoseDefRNA {
 /** \name RNA Path Functions
  * \{ */
 
+typedef bool (*PathResolveCb)(const struct PointerRNA *ptr, struct PropertyRNA *property, const char *token, bool quoted, int event, void *userdata);
+
+enum {
+	PATH_RESOLVE_POINTER,
+	PATH_RESOLVE_COLLECTION,
+	PATH_RESOLVE_FINAL,
+};
+
 char *rna_path_token(const char **path, char *fixedbuf, size_t fixedlen);
 char *rna_path_token_in_brackets(const char **path, char *fixedbuf, size_t fixedlen, bool *quoted);
+bool rna_path_parse_collection_key_callback(const char **path, PointerRNA *ptr, struct PropertyRNA *prop, struct PointerRNA *r_nextptr, PathResolveCb callback, void *userdata);
+bool rna_path_parse_callback(const struct PointerRNA *ptr, const char *path, PathResolveCb callback, void *userdata, struct PointerRNA *r_ptr, struct PropertyRNA **r_property);
 
 /** \} */
 

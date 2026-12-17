@@ -651,14 +651,14 @@ ROSE_STATIC NlaEvalChannel *nla_eval_chan_verify_key(NlaEvalData *nlaeval, const
 	});
 }
 
-ROSE_STATIC NlaEvalChannel *nla_eval_chan_verify(PointerRNA *pointer, NlaEvalData *nlaeval, const char *path) {
-	if (path == NULL) {
+ROSE_STATIC NlaEvalChannel *nla_eval_chan_verify(PointerRNA *pointer, NlaEvalData *nlaeval, FCurve *fcurve) {
+	if (fcurve->path == NULL) {
 		return NULL;
 	}
 
 	/* Lookup the path in the path based hash. */
 	NlaEvalChannel **p_path_nec;
-	bool found_path = LIB_ghash_ensure_p(nlaeval->path_hash, (void *)path, (void ***)&p_path_nec);
+	bool found_path = LIB_ghash_ensure_p(nlaeval->path_hash, (void *)fcurve->path, (void ***)&p_path_nec);
 
 	if (found_path) {
 		return *p_path_nec;
@@ -669,20 +669,18 @@ ROSE_STATIC NlaEvalChannel *nla_eval_chan_verify(PointerRNA *pointer, NlaEvalDat
 
 	NlaEvalChannelKey key{};
 
-	if (!RNA_path_resolve_property(pointer, path, &key.ptr, &key.property)) {
-		fprintf(stderr, "[Kernel] Invalid path, ID = '%s', '%s'.\n", pointer->owner ? pointer->owner->name + 2 : "<No ID>", path);
+	PathResolvedRNA resolved;
+	if (!KER_animsys_rna_curve_resolve(pointer, fcurve, &resolved)) {
 		return NULL;
 	}
 
-	/* Check that the property can be animated. */
-	if (pointer->owner != NULL && !RNA_property_animateable(&key.ptr, key.property)) {
-		return NULL;
-	}
+	key.ptr = resolved.ptr;
+	key.property = resolved.property;
 
-	NlaEvalChannel *nec = nla_eval_chan_verify_key(nlaeval, path, &key);
+	NlaEvalChannel *nec = nla_eval_chan_verify_key(nlaeval, fcurve->path, &key);
 
 	if (nec->rna_path == NULL) {
-		nec->rna_path = path;
+		nec->rna_path = fcurve->path;
 	}
 
 	return *p_path_nec = nec;
@@ -694,8 +692,8 @@ ROSE_STATIC void nla_snapshot_from_action(PointerRNA *ptr, NlaEvalData *channels
 	ROSE_assert(modifiers == NULL || LIB_listbase_is_empty(modifiers));
 
 	ActionChannelBag *bag = KER_action_channelbag_for_action_slot_ex(action, handle);
-	for (const FCurve *fcurve : rose::Span<FCurve *>(bag->fcurves, bag->totcurve)) {
-		NlaEvalChannel *nec = nla_eval_chan_verify(ptr, channels, fcurve->path);
+	for (FCurve *fcurve : rose::Span<FCurve *>(bag->fcurves, bag->totcurve)) {
+		NlaEvalChannel *nec = nla_eval_chan_verify(ptr, channels, fcurve);
 
 		/* Invalid path or property cannot be animated. */
 		if (nec == nullptr) {
@@ -1169,8 +1167,8 @@ ROSE_STATIC void nla_eval_domain_action(PointerRNA *pointer, NlaEvalData *channe
 	}
 
 	ActionChannelBag *bag = KER_action_channelbag_for_action_slot_ex(act, slot_handle);
-	for (const FCurve *fcu : rose::Span<FCurve *>(bag->fcurves, bag->totcurve)) {
-		NlaEvalChannel *nec = nla_eval_chan_verify(pointer, channels, fcu->path);
+	for (FCurve *fcurve : rose::Span<FCurve *>(bag->fcurves, bag->totcurve)) {
+		NlaEvalChannel *nec = nla_eval_chan_verify(pointer, channels, fcurve);
 
 		if (nec != nullptr) {
 		/* For quaternion properties, enable all sub-channels. */
@@ -1179,7 +1177,7 @@ ROSE_STATIC void nla_eval_domain_action(PointerRNA *pointer, NlaEvalData *channe
 				continue;
 			}
 
-			int idx = nla_eval_chan_validate_index(nec, fcu->index);
+			int idx = nla_eval_chan_validate_index(nec, fcurve->index);
 
 			if (idx >= 0) {
 				ROSE_BITMAP_ENABLE(nec->domain.ptr, idx);

@@ -1,6 +1,7 @@
 #include "MEM_guardedalloc.h"
 
 #include "LIB_string.h"
+#include "LIB_utildefines.h"
 
 #include "KER_context.h"
 #include "KER_idtype.h"
@@ -336,8 +337,6 @@ char *rna_path_token_in_brackets(const char **path, char *fixedbuf, size_t fixed
 	return buf;
 }
 
-typedef bool (*PathResolveCb)(const PointerRNA *ptr, PropertyRNA *property, const char *token, bool quoted, void *userdata);
-
 bool rna_path_parse_collection_key_callback(const char **path, PointerRNA *ptr, PropertyRNA *prop, PointerRNA *r_nextptr, PathResolveCb callback, void *userdata) {
 	char fixedbuf[256];
 	int intkey;
@@ -367,7 +366,7 @@ bool rna_path_parse_collection_key_callback(const char **path, PointerRNA *ptr, 
 				found = true;
 
 				if (callback) {
-					found &= callback(r_nextptr, prop, token, quoted, userdata);
+					found &= callback(r_nextptr, prop, token, quoted, PATH_RESOLVE_COLLECTION, userdata);
 				}
 			}
 			else {
@@ -384,7 +383,7 @@ bool rna_path_parse_collection_key_callback(const char **path, PointerRNA *ptr, 
 				found = true;
 
 				if (callback) {
-					found &= callback(r_nextptr, prop, token, quoted, userdata);
+					found &= callback(r_nextptr, prop, token, quoted, PATH_RESOLVE_COLLECTION, userdata);
 				}
 			}
 			else {
@@ -401,7 +400,7 @@ bool rna_path_parse_collection_key_callback(const char **path, PointerRNA *ptr, 
 			found = true;
 
 			if (callback) {
-				found &= callback(r_nextptr, prop, NULL, false, userdata);
+				found &= callback(r_nextptr, prop, NULL, false, PATH_RESOLVE_COLLECTION, userdata);
 			}
 		}
 		else {
@@ -413,7 +412,7 @@ bool rna_path_parse_collection_key_callback(const char **path, PointerRNA *ptr, 
 	return found;
 }
 
-ROSE_INLINE bool rna_path_parse_callback(const PointerRNA *ptr, const char *path, PathResolveCb callback, void *userdata, PointerRNA *r_ptr, PropertyRNA **r_property) {
+bool rna_path_parse_callback(const PointerRNA *ptr, const char *path, PathResolveCb callback, void *userdata, PointerRNA *r_ptr, PropertyRNA **r_property) {
 	PointerRNA curptr, nextptr;
 	PropertyRNA *property = NULL;
 
@@ -466,7 +465,7 @@ ROSE_INLINE bool rna_path_parse_callback(const PointerRNA *ptr, const char *path
 					curptr = RNA_property_pointer_get(&curptr, property);
 
 					if (callback) {
-						if (!callback(&curptr, property, NULL, false, userdata)) {
+						if (!callback(&curptr, property, NULL, false, PATH_RESOLVE_POINTER, userdata)) {
 							return false;
 						}
 					}
@@ -504,35 +503,13 @@ ROSE_INLINE bool rna_path_parse_callback(const PointerRNA *ptr, const char *path
 	}
 
 	if (callback) {
-		if (!callback(&curptr, property, NULL, false, userdata)) {
+		if (!callback(&curptr, property, NULL, false, PATH_RESOLVE_FINAL, userdata)) {
 			return false;
 		}
 	}
 
 	return true;
 }
-
-typedef struct StaticPathComponentRNA {
-	struct StructRNA *type;
-	struct PropertyRNA *property;
-
-	/** This token is only used for collection properties. */
-	char *token;
-
-	int flag;
-} StaticPathComponentRNA;
-
-enum {
-	STATIC_PATH_COMPONENT_USE_TOKEN = 1 << 0,
-	STATIC_PATH_COMPONENT_HAS_QUOTE = 1 << 1,
-};
-
-typedef struct StaticPathRNA {
-	StructRNA *type;
-
-	struct StaticPathComponentRNA *components;
-	int totcomponents;
-} StaticPathRNA;
 
 bool RNA_path_resolve_property(const PointerRNA *ptr, const char *path, PointerRNA *r_ptr, PropertyRNA **r_property) {
 	if (!rna_path_parse_callback(ptr, path, NULL, NULL, r_ptr, r_property)) {
@@ -540,158 +517,6 @@ bool RNA_path_resolve_property(const PointerRNA *ptr, const char *path, PointerR
 	}
 
 	return r_ptr->data != NULL && *r_property != NULL;
-}
-
-bool RNA_static_path_resolve_property(const struct PointerRNA *ptr, const struct StaticPathRNA *path, struct PointerRNA *r_ptr, struct PropertyRNA **r_property) {
-	PointerRNA curptr, nextptr = PointerRNA_NULL;
-	PropertyRNA *property = NULL;
-
-	curptr = *ptr;
-
-	ROSE_assert(path->type == ptr->type);
-
-	for (StaticPathComponentRNA *component = path->components; component != path->components + path->totcomponents; component++) {
-		property = component->property;
-
-		if (!component->property) {
-			return false;
-		}
-
-		ePropertyType type = RNA_property_type(property);
-
-		switch (type) {
-			case PROP_POINTER: {
-				curptr = RNA_property_pointer_get(&curptr, property);
-
-				/* now we have a PointerRNA, the #property is our parent so forget it */
-				property = NULL;
-			} break;
-			case PROP_COLLECTION: {
-				if (component->flag & STATIC_PATH_COMPONENT_USE_TOKEN) {
-					if (component->flag & STATIC_PATH_COMPONENT_HAS_QUOTE) {
-						if (!RNA_property_collection_lookup_string(&curptr, property, component->token, &nextptr)) {
-							return false;
-						}
-					}
-					else {
-						int intkey = atoi(component->token);
-						if (!RNA_property_collection_lookup_int(&curptr, property, intkey, &nextptr)) {
-							return false;
-						}
-					}
-				}
-				else {
-					if (!RNA_property_collection_type_get(&curptr, property, &nextptr)) {
-						return false;
-					}
-				}
-
-				curptr = nextptr;
-
-				/* now we have a PointerRNA, the prop is our parent so forget it */
-				property = NULL;
-			} break;
-		}
-	}
-
-	*r_ptr = curptr;
-	*r_property = property;
-
-	return r_ptr->data != NULL && *r_property != NULL;
-}
-
-ROSE_INLINE bool rna_path_property_can_do_static_compilation(const PointerRNA *ptr, PropertyRNA *property, const char *token, bool quoted, void *userdata) {
-	if (ptr->type->refine || (RNA_property_type(property) == PROP_COLLECTION && token == NULL)) {
-		return false;
-	}
-
-	return true;
-}
-
-bool RNA_path_can_do_static_compilation(const struct PointerRNA *ptr, const char *path) {
-	if (!rna_path_parse_callback(ptr, path, rna_path_property_can_do_static_compilation, NULL, NULL, NULL)) {
-		return false;
-	}
-
-	return true;
-}
-
-ROSE_INLINE bool rna_path_property_do_static_compilation(const PointerRNA *ptr, PropertyRNA *property, const char *token, bool quoted, void *userdata) {
-	StaticPathRNA *newpath = (StaticPathRNA *)userdata;
-
-	if (!rna_path_property_can_do_static_compilation(ptr, property, token, quoted, NULL)) {
-		return false;
-	}
-
-	newpath->totcomponents++;
-	newpath->components = MEM_reallocN_id(newpath->components, sizeof(StaticPathComponentRNA) * newpath->totcomponents, "StaticPathComponentRNA");
-
-	StaticPathComponentRNA *component = &newpath->components[newpath->totcomponents - 1];
-
-	component->type = ptr->type;
-	component->property = property;
-	component->flag = 0;
-
-	component->token = NULL;
-	
-	if (token) {
-		component->token = LIB_strdupN(token);
-		if (quoted) {
-			component->flag |= STATIC_PATH_COMPONENT_HAS_QUOTE;
-		}
-		component->flag |= STATIC_PATH_COMPONENT_USE_TOKEN;
-	}
-
-	return true;
-}
-
-StaticPathRNA *RNA_path_new(const PointerRNA *ptr, const char *path, PointerRNA *r_ptr, PropertyRNA **r_property) {
-	StaticPathRNA *newpath = MEM_mallocN(sizeof(StaticPathRNA), "StaticPathRNA");
-
-	newpath->type = ptr->type;
-	newpath->components = NULL;
-	newpath->totcomponents = 0;
-
-	if (!rna_path_parse_callback(ptr, path, rna_path_property_do_static_compilation, (void *)newpath, r_ptr, r_property)) {
-		RNA_path_free(newpath);
-		newpath = NULL;
-	}
-
-	return newpath;
-}
-
-StaticPathRNA *RNA_path_copy(const StaticPathRNA *src) {
-	StaticPathRNA *newpath = MEM_mallocN(sizeof(StaticPathRNA), "StaticPathRNA");
-
-	newpath->type = src->type;
-	newpath->components = MEM_mallocN(sizeof(StaticPathComponentRNA) * src->totcomponents, "StaticPathComponentRNA");
-	for (size_t index = 0; index < src->totcomponents; index++) {
-		newpath->components[index].type = src->components[index].type;
-		newpath->components[index].property = src->components[index].property;
-
-		if (src->components[index].token) {
-			newpath->components[index].token = LIB_strdupN(src->components[index].token);
-		}
-		else {
-			newpath->components[index].token = NULL;
-		}
-
-		newpath->components[index].flag = src->components[index].flag;
-	}
-	newpath->totcomponents = src->totcomponents;
-
-	return newpath;
-}
-
-void RNA_path_free(StaticPathRNA *path) {
-	for (StaticPathComponentRNA *component = path->components; component != path->components + path->totcomponents; component++) {
-		MEM_SAFE_FREE(component->token);
-	}
-	MEM_SAFE_FREE(path->components);
-
-	path->totcomponents = 0;
-
-	MEM_freeN(path);
 }
 
 /** \} */
