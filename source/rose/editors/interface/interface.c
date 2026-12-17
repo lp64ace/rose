@@ -172,6 +172,9 @@ ROSE_INLINE bool ui_but_equals_old(const uiBut *but_new, const uiBut *but_old) {
 	if (but_new->func != but_old->func) {
 		return false;
 	}
+	if (but_new->funcN != but_old->funcN) {
+		return false;
+	}
 	if (but_new->block_create_func != but_old->block_create_func) {
 		return false;
 	}
@@ -606,6 +609,18 @@ void UI_but_execute(rContext *C, ARegion *region, uiBut *but) {
 	ui_but_execute_begin(C, region, but, &active_back);
 	/* Value is applied in begin. No further action required. */
 	ui_but_execute_end(C, region, but, active_back);
+}
+
+void UI_but_funcN_set(uiBut *but, uiButHandleNFunc funcN, void *argN, void *arg2, uiButtonArgNFree free_fn, uiButtonArgNCopy copy_fn) {
+	if (but->argN) {
+		but->free_argN_func(but->argN);
+	}
+
+	but->funcN = funcN;
+	but->argN = argN;
+	but->free_argN_func = free_fn;
+	but->copy_argN_func = copy_fn;
+	but->func_arg2 = arg2;
 }
 
 void UI_but_add_shortcut(uiBut *but, const char *shortcut_str, const bool do_strip) {

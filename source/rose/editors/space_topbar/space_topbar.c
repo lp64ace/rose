@@ -62,11 +62,18 @@ void topbar_menu_create_file_import(rContext *C, uiLayout *layout, void *arg1) {
 	uiBlock *block = UI_layout_block(layout);
 
 	wmOperatorType *ot_fbx = WM_operatortype_find("WM_OT_fbx_import", false);
+	wmOperatorType *ot_psk = WM_operatortype_find("WM_OT_psk_import", false);
+	wmOperatorType *ot_psa = WM_operatortype_find("WM_OT_psa_import", false);
 
 	uiBut *but;
 
 	but = uiDefBut(block, BUTTP1(UI_BTYPE_BUT), "Autodesk FBX", 0, 0, 0, UI_UNIT_Y, NULL, 0, 0);
 	UI_but_operator_set(but, ot_fbx, OP_INVOKE_DEFAULT, NULL);
+	but = uiDefBut(block, BUTTP1(UI_BTYPE_BUT), "Unreal Engine Mesh (.psk)", 0, 0, 0, UI_UNIT_Y, NULL, 0, 0);
+	UI_but_operator_set(but, ot_psk, OP_INVOKE_DEFAULT, NULL);
+	but = uiDefBut(block, BUTTP1(UI_BTYPE_BUT), "Unreal Engine Animation (.psa)", 0, 0, 0, UI_UNIT_Y, NULL, 0, 0);
+	UI_but_operator_set(but, ot_psa, OP_INVOKE_DEFAULT, NULL);
+	uiButEnableFlag(but, UI_DISABLED);
 
 	block->flag |= UI_BLOCK_SHOW_SHORTCUT_ALWAYS;
 }

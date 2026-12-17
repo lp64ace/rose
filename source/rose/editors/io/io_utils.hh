@@ -32,6 +32,8 @@ extern "C" {
 #endif
 
 void WM_OT_fbx_import(wmOperatorType *ot);
+void WM_OT_psk_import(wmOperatorType *ot);
+void WM_OT_psa_import(wmOperatorType *ot);
 
 #ifdef __cplusplus
 }

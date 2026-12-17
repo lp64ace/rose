@@ -66,6 +66,7 @@ typedef void (*uiMenuCreateFunc)(struct rContext *C, struct uiLayout *layout, vo
 typedef void (*uiMenuHandleFunc)(struct rContext *C, void *arg, int event);
 
 typedef void (*uiButHandleFunc)(struct rContext *C, void *arg1, void *arg2);
+typedef void (*uiButHandleNFunc)(struct rContext *C, void *argN, void *arg2);
 typedef bool (*uiButHandleTextFunc)(struct rContext *C, struct uiBut *but, const char *edit);
 
 /* -------------------------------------------------------------------- */
@@ -414,6 +415,8 @@ typedef struct uiBut {
 	void *func_arg1;
 	void *func_arg2;
 
+	uiButHandleNFunc funcN;
+
 	/** N indicates that this needs to be freed, use #free_argN_func. */
 	void *argN;
 	uiButtonArgNFree free_argN_func;
@@ -566,6 +569,7 @@ void UI_but_row_set(struct uiBut *but, int row);
  * Simulate button click.
  */
 void UI_but_execute(struct rContext *C, struct ARegion *region, struct uiBut *but);
+void UI_but_funcN_set(struct uiBut *but, uiButHandleNFunc funcN, void *argN, void *arg2, uiButtonArgNFree free_fn, uiButtonArgNCopy copy_fn);
 
 const char *UI_but_placeholder_get(const struct uiBut *but);
 

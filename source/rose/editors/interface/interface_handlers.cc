@@ -196,6 +196,11 @@ typedef struct uiAfterFunc {
 	void *func_arg1;
 	void *func_arg2;
 
+	uiButHandleNFunc funcN;
+	void *argN;
+
+	uiButtonArgNFree free_argN_func;
+
 	wmOperatorType *op_type;
 	PointerRNA *op_ptr;
 	eOpCallContext op_ctx;
@@ -259,6 +264,12 @@ ROSE_INLINE void ui_apply_but_funcs_after(rContext *C) {
 		if (after.func) {
 			after.func(C, after.func_arg1, after.func_arg2);
 		}
+		if (after.funcN) {
+			after.funcN(C, after.argN, after.func_arg2);
+		}
+		if (after.argN) {
+			after.free_argN_func(after.argN);
+		}
 
 		if (after.rename_orig) {
 			MEM_freeN(after.rename_orig);
@@ -270,7 +281,7 @@ ROSE_INLINE void ui_apply_but_funcs_after(rContext *C) {
  * Check if a #uiAfterFunc is needed for this button.
  */
 static bool ui_afterfunc_check(const uiBlock *block, const uiBut *but) {
-	return (but->op_type || but->rna_property || but->func);
+	return (but->op_type || but->rna_property || but->func || but->funcN);
 }
 
 /**
@@ -296,6 +307,10 @@ static void ui_apply_but_func(rContext *C, uiBut *but) {
 
 	after->func_arg1 = but->func_arg1;
 	after->func_arg2 = but->func_arg2;
+
+	after->funcN = but->funcN;
+	after->argN = (but->argN) ? but->copy_argN_func(but->argN) : NULL;
+	after->free_argN_func = but->free_argN_func;
 
 	after->rename_orig = but->rename_orig;
 
@@ -729,7 +744,7 @@ static bool ui_textedit_copypaste(rContext *C, uiBut *but, TextEdit &text_edit, 
 	/* cut & copy */
 	else if (ELEM(mode, UI_TEXTEDIT_COPY, UI_TEXTEDIT_CUT)) {
 		/* copy the contents to the copypaste buffer */
-		const int sellen = but->selection_start - but->selection_end;
+		const int sellen = but->selection_end - but->selection_start;
 		char *buf = (char *)MEM_mallocN((sellen + 1), "ui_textedit_copypaste");
 
 		memcpy(buf, text_edit.edit_string + but->selection_start, sellen);

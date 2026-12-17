@@ -17,6 +17,9 @@
 #include "WM_api.h"
 #include "WM_window.h"
 
+#include "file_intern.h"
+#include "filelist.h"
+
 ROSE_INLINE void fileselect_initialize_params_common(SpaceFile *sfile, FileSelectParams *params) {
 	const char *rosefile_path = KER_main_rosefile_path_from_global();
 
@@ -141,6 +144,13 @@ FileSelectParams *ED_fileselect_get_file_params(const SpaceFile *sfile) {
 	return sfile->params;
 }
 
+void ED_fileselect_clear(WindowManager *wm, SpaceFile *sfile) {
+	if (sfile->files) {
+		// filelist_readjob_stop(sfile->files, wm);
+		// filelist_clear(sfile->files);
+	}
+}
+
 void ED_fileselect_exit(WindowManager *wm, SpaceFile *sfile) {
 	if (!sfile) {
 		return;
@@ -151,7 +161,9 @@ void ED_fileselect_exit(WindowManager *wm, SpaceFile *sfile) {
 	}
 
 	if (sfile->files) {
-		// TODO!
+		ED_fileselect_clear(wm, sfile);
+		filelist_free(sfile->files);
+		sfile->files = NULL;
 	}
 }
 
@@ -194,4 +206,30 @@ ScrArea *ED_fileselect_handler_area_find_any_with_op(const wmWindow *win) {
 	}
 
 	return NULL;
+}
+
+void ED_file_change_dir_ex(rContext *C, ScrArea *area) {
+	SpaceFile *sfile = static_cast<SpaceFile *>(area->spacedata.first);
+	FileSelectParams *params = ED_fileselect_get_active_params(sfile);
+	if (params) {
+		WindowManager *wm = CTX_wm_manager(C);
+		ED_fileselect_clear(wm, sfile);
+
+		/* Clear search string, it is very rare to want to keep that filter while changing dir,
+		 * and usually very annoying to keep it actually! */
+		params->active_file = -1;
+
+		if (!filelist_is_dir(sfile->files, params->dir)) {
+			LIB_strcpy(params->dir, sizeof(params->dir), filelist_dir(sfile->files));
+			/* could return but just refresh the current dir */
+		}
+		filelist_setdir(sfile->files, params->dir);
+
+		file_draw_check_ex(C, area);
+	}
+}
+
+void ED_file_change_dir(rContext *C) {
+	ScrArea *area = CTX_wm_area(C);
+	ED_file_change_dir_ex(C, area);
 }

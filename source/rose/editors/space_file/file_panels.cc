@@ -80,7 +80,9 @@ ROSE_INLINE void file_panel_execution_buttons_draw(const rContext *C, Panel *pan
 		if ((row = UI_layout_row(col, 0))) {
 			UI_layout_separator(row, 1.0f, UI_BTYPE_SEPR);
 
+			UI_block_func_set(block, file_draw_check_cb, NULL, NULL);
 			but = uiDefBut_RNA(block, UI_BTYPE_TEXT, "", 0, 0, 0, UI_UNIT_Y, &ptr, "filename", 0, 0, 0);
+			UI_block_func_set(block, NULL, NULL, NULL);
 
 			UI_layout_separator(row, 1.0f, UI_BTYPE_SEPR);
 
@@ -116,10 +118,10 @@ ROSE_INLINE void file_panel_header_buttons_draw(const rContext *C, Panel *panel)
 	ScrArea *area = CTX_wm_area(C);
 	ARegion *region = CTX_wm_region(C);
 
-	wmOperatorType *ot_prev = WM_operatortype_find("FILE_OT_file_previous", true);
-	wmOperatorType *ot_next = WM_operatortype_find("FILE_OT_file_next", true);
-	wmOperatorType *ot_parent = WM_operatortype_find("FILE_OT_file_parent", true);
-	wmOperatorType *ot_refresh = WM_operatortype_find("FILE_OT_file_refresh", true);
+	wmOperatorType *ot_prev = WM_operatortype_find("FILE_OT_previous", true);
+	wmOperatorType *ot_next = WM_operatortype_find("FILE_OT_next", true);
+	wmOperatorType *ot_parent = WM_operatortype_find("FILE_OT_parent", false);
+	wmOperatorType *ot_refresh = WM_operatortype_find("FILE_OT_refresh", true);
 
 	SpaceFile *file = CTX_wm_space_file(C);
 	FileSelectParams *params = ED_fileselect_get_active_params(file);
@@ -139,16 +141,17 @@ ROSE_INLINE void file_panel_header_buttons_draw(const rContext *C, Panel *panel)
 				but = uiDefIconBut(block, BUTTP1(UI_BTYPE_BUT), ICON_BACK, 0, 0, UI_UNIT_X, UI_UNIT_Y, NULL, 0, 0);
 				UI_but_operator_set(but, ot_prev, OP_EXEC_DEFAULT, NULL);
 				but = uiDefIconBut(block, BUTTP1(UI_BTYPE_BUT), ICON_FORWARD, 0, 0, UI_UNIT_X, UI_UNIT_Y, NULL, 0, 0);
-				UI_but_operator_set(but, ot_prev, OP_EXEC_DEFAULT, NULL);
+				UI_but_operator_set(but, ot_next, OP_EXEC_DEFAULT, NULL);
 				but = uiDefIconBut(block, BUTTP1(UI_BTYPE_BUT), ICON_FILE_PARENT, 0, 0, UI_UNIT_X, UI_UNIT_Y, NULL, 0, 0);
-				UI_but_operator_set(but, ot_prev, OP_EXEC_DEFAULT, NULL);
+				UI_but_operator_set(but, ot_parent, OP_EXEC_DEFAULT, NULL);
 				but = uiDefIconBut(block, BUTTP1(UI_BTYPE_BUT), ICON_FILE_REFRESH, 0, 0, UI_UNIT_X, UI_UNIT_Y, NULL, 0, 0);
-				UI_but_operator_set(but, ot_prev, OP_EXEC_DEFAULT, NULL);
+				UI_but_operator_set(but, ot_refresh, OP_EXEC_DEFAULT, NULL);
 			}
 
 			UI_layout_separator(row, 1.0f, UI_BTYPE_SEPR);
 			UI_block_func_set(block, file_draw_check_cb, NULL, NULL);
-			uiDefBut_RNA(block, UI_BTYPE_TEXT, "", 0, 0, 0, UI_UNIT_Y, &ptr, "directory", 0, 0, 0);
+			but = uiDefBut_RNA(block, UI_BTYPE_TEXT, "", 0, 0, 0, UI_UNIT_Y, &ptr, "directory", 0, 0, 0);
+			UI_but_funcN_set(but, file_directory_enter_handle, NULL, but, MEM_freeN, MEM_dupallocN);
 			UI_block_func_set(block, NULL, NULL, NULL);
 			UI_layout_separator(row, 1.0f, UI_BTYPE_SEPR);
 		}

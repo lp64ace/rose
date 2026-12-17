@@ -23,6 +23,7 @@ set(INC_SYS
 
 set(SRC
 	io_fbx.cc
+	io_psk.cc
 	io_ops.cc
 	io_ops.h
 	io_utils.cc
@@ -41,6 +42,7 @@ set(LIB
 	rose::source::dna
 	rose::source::rna
 	rose::source::io::fbx
+	rose::source::io::psk
 	rose::source::windowmanager
 	
 	# External Library Dependencies

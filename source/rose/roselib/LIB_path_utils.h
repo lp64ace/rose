@@ -77,6 +77,10 @@ bool LIB_path_current_working_directory(char *buffer, size_t maxcpy);
 /** Converts a file path to an absolute path with a max length limit. */
 bool LIB_path_absolute(char *buffer, size_t maxcpy, const char *original);
 
+#ifdef WIN32
+void LIB_windows_get_default_root_dir(char root[4]);
+#endif
+
 bool LIB_path_is_win32_drive(const char *path);
 bool LIB_path_is_win32_drive_only(const char *path);
 bool LIB_path_is_win32_drive_with_slash(const char *path);

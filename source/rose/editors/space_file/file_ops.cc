@@ -7,11 +7,13 @@
 #include "ED_screen.h"
 
 #include "LIB_string.h"
+#include "LIB_fileops.h"
 #include "LIB_path_utils.h"
 
 #include "WM_api.h"
 
 #include "file_intern.h"
+#include "filelist.h"
 
 /* -------------------------------------------------------------------- */
 /** \name Operator Utilities
@@ -47,7 +49,6 @@ void file_sfile_to_operator_ex(rContext *C, Main *main, wmOperator *op, SpaceFil
 		RNA_property_string_set(op->ptr, prop, params->file);
 		if (RNA_property_update_check(prop) && !STREQ(params->file, value)) {
 			RNA_property_update(C, op->ptr, prop);
-			ED_area_tag_refresh(area);
 		}
 	}
 	if ((prop = RNA_struct_find_property(op->ptr, "directory"))) {
@@ -55,7 +56,6 @@ void file_sfile_to_operator_ex(rContext *C, Main *main, wmOperator *op, SpaceFil
 		RNA_property_string_set(op->ptr, prop, dir);
 		if (RNA_property_update_check(prop) && !STREQ(dir, value)) {
 			RNA_property_update(C, op->ptr, prop);
-			ED_area_tag_refresh(area);
 		}
 	}
 	if ((prop = RNA_struct_find_property(op->ptr, "filepath"))) {
@@ -63,9 +63,10 @@ void file_sfile_to_operator_ex(rContext *C, Main *main, wmOperator *op, SpaceFil
 		RNA_property_string_set(op->ptr, prop, filepath);
 		if (RNA_property_update_check(prop) && !STREQ(filepath, value)) {
 			RNA_property_update(C, op->ptr, prop);
-			ED_area_tag_refresh(area);
 		}
 	}
+
+	ED_area_tag_refresh(area);
 }
 
 void file_sfile_to_operator(rContext *C, Main *main, wmOperator *op, SpaceFile *sfile) {
@@ -99,7 +100,7 @@ void file_operator_to_sfile(Main *main, SpaceFile *sfile, wmOperator *op) {
 	/* XXX, files and dirs updates missing, not really so important though */
 }
 
-ROSE_INLINE void file_draw_check_ex(rContext *C, ScrArea *area) {
+void file_draw_check_ex(rContext *C, ScrArea *area) {
 	/* May happen when manipulating non-active spaces. */
 	if (area->spacetype != SPACE_FILE) {
 		return;
@@ -204,7 +205,7 @@ ROSE_STATIC bool file_execute(rContext *C, SpaceFile *sfile) {
 			LIB_path_normalize(params->dir);
 			LIB_path_join(params->dir, sizeof(params->dir), params->dir, file->relpath);
 		}
-		// ED_file_change_dir(C);
+		ED_file_change_dir(C);
 	}
 	/* Opening file, sends events now, so things get handled on window-queue level. */
 	else if (sfile->op) {
@@ -290,12 +291,85 @@ void FILE_OT_cancel(wmOperatorType *ot) {
 /** \} */
 
 /* -------------------------------------------------------------------- */
+/** \name Cancel File Selector Operator
+ * \{ */
+
+ROSE_STATIC wmOperatorStatus file_parent_exec(rContext *C, wmOperator *unused) {
+	ScrArea *area = CTX_wm_area(C);
+
+	Main *main = CTX_data_main(C);
+	SpaceFile *sfile = CTX_wm_space_file(C);
+	FileSelectParams *params = ED_fileselect_get_active_params(sfile);
+
+	if (params) {
+		if (LIB_path_parent_dir(params->dir, sizeof(params->dir))) {
+			LIB_path_absolute(params->dir, sizeof(params->dir), params->dir);
+			LIB_path_normalize(params->dir);
+			ED_file_change_dir(C);
+		}
+		ED_area_tag_refresh(area);
+	}
+
+	return OPERATOR_FINISHED;
+}
+
+void FILE_OT_parent(wmOperatorType *ot) {
+	/* identifiers */
+	ot->name = "Parent Directory";
+	ot->description = "Move to parent directory";
+	ot->idname = "FILE_OT_parent";
+
+	/* API callbacks. */
+	ot->exec = file_parent_exec;
+	ot->poll = ED_operator_file_browsing_active;
+}
+
+/** \} */
+
+/* -------------------------------------------------------------------- */
 /** \name File Operators
  * \{ */
 
 void file_operatortypes() {
 	WM_operatortype_append(FILE_OT_execute);
 	WM_operatortype_append(FILE_OT_cancel);
+	WM_operatortype_append(FILE_OT_parent);
+}
+
+void file_directory_enter_handle(rContext *C, void *arg_unused, void *arg_but) {
+	SpaceFile *sfile = CTX_wm_space_file(C);
+	FileSelectParams *params = ED_fileselect_get_active_params(sfile);
+	if (params == NULL) {
+		return;
+	}
+
+	const Main *main = CTX_data_main(C);
+	char old_dir[sizeof(params->dir)];
+
+	LIB_strcpy(old_dir, sizeof(old_dir), params->dir);
+
+	/* Special case, user may have pasted a path including a file-name into the directory. */
+	if (!filelist_is_dir(sfile->files, params->dir)) {
+		char tdir[FILE_MAX];
+		char *group, *name;
+
+		if (LIB_is_file(params->dir)) {
+			char dirpath[sizeof(params->dir)];
+			LIB_strcpy(dirpath, sizeof(dirpath), params->dir);
+			LIB_path_split_dir_file(dirpath, params->dir, sizeof(params->dir), params->file, sizeof(params->file));
+		}
+	}
+	if (filelist_is_dir(sfile->files, params->dir)) {
+		/* Avoids flickering when nothing's changed. */
+		if (!STREQ(params->dir, old_dir)) {
+			/* If directory exists, enter it immediately. */
+			ED_file_change_dir(C);
+		}
+	}
+}
+
+void file_filename_enter_handle(rContext *C, void *arg_unused, void *arg_but) {
+	ROSE_assert_unreachable();
 }
 
 /** \} */

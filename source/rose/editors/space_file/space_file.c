@@ -26,6 +26,7 @@
 #include "WM_api.h"
 
 #include "file_intern.h"
+#include "filelist.h"
 
 /* -------------------------------------------------------------------- */
 /** \name SpaceFile SpaceType Methods
@@ -84,13 +85,15 @@ ROSE_INLINE void file_free(SpaceLink *link) {
 	SpaceFile *sfile = (SpaceFile*)link;
 
 	if (sfile->files) {
-		// TODO!
+		filelist_free(sfile->files);
+		sfile->files = NULL;
 	}
 
 	MEM_SAFE_FREE(sfile->params);
 }
 
 ROSE_INLINE void file_init(WindowManager *wm, ScrArea *area) {
+	ED_area_tag_refresh(area);
 }
 
 ROSE_INLINE void file_refresh(const rContext *C, ScrArea *area) {
@@ -100,8 +103,11 @@ ROSE_INLINE void file_refresh(const rContext *C, ScrArea *area) {
 	FileSelectParams *params = ED_fileselect_ensure_active_params(sfile);
 
 	if (!sfile->files) {
-		// TODO!
+		sfile->files = filelist_new(params->type);
 	}
+
+	filelist_settype(sfile->files, params->type);
+	filelist_setdir(sfile->files, params->dir);
 
 	ED_area_tag_redraw(area);
 }

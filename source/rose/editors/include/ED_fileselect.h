@@ -43,6 +43,13 @@ struct ScrArea *ED_fileselect_handler_area_find(const struct wmWindow *win, cons
  */
 struct ScrArea *ED_fileselect_handler_area_find_any_with_op(const struct wmWindow *win);
 
+/**
+ * Support updating the directory even when this isn't the active space
+ * needed so RNA properties update function isn't context sensitive, see #70255.
+ */
+void ED_file_change_dir_ex(struct rContext *C, struct ScrArea *area);
+void ED_file_change_dir(struct rContext *C);
+
 #ifdef __cplusplus
 }
 #endif
