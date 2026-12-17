@@ -54,5 +54,5 @@ set(LIB
 # -----------------------------------------------------------------------------
 # Declare Library
 
-rose_add_lib(fbx "${SRC}" "${INC}" "${INC_SYS}" "${LIB}")
-add_library(rose::source::io::fbx ALIAS fbx)
+rose_add_lib(io_fbx "${SRC}" "${INC}" "${INC_SYS}" "${LIB}")
+add_library(rose::source::io::fbx ALIAS io_fbx)
