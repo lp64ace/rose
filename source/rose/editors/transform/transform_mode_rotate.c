@@ -255,7 +255,7 @@ void ED_transform_mode_rotation_apply(TransInfo *t, const int mval[2]) {
 		 * We have to limit the amount of turns to a reasonable number here,
 		 * to avoid things getting *very* slow, see how ED_transform_mode_rotation_apply_ex() handles those...
 		 */
-		final = large_rotation_limit(final);
+		final = large_rotation_limit(DEG2RADF(final));
 	}
 
 	t->values_final[0] = final;
