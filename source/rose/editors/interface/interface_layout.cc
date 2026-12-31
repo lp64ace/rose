@@ -8,6 +8,8 @@
 
 #include "UI_interface.h"
 
+#include "RFT_api.h"
+
 #include "LIB_array.hh"
 
 #include "interface_intern.h"
@@ -136,6 +138,7 @@ void UI_block_layout_set_current(uiBlock *block, uiLayout *layout) {
 ROSE_INLINE void ui_item_init_from_parent(uiLayout *layout, uiLayout *parent) {
 	layout->root = parent->root;
 	layout->parent = parent;
+	layout->w = parent->w;
 	LIB_addtail(&parent->items, layout);
 }
 
@@ -219,17 +222,134 @@ void UI_block_layout_free(uiBlock *block) {
 	}
 }
 
-void UI_layout_separator(struct uiLayout *layout, float factor, int type) {
+uiBut *UI_layout_separator(struct uiLayout *layout, float factor, int type) {
 	uiBlock *block = UI_layout_block(layout);
 	const bool is_menu = ui_block_is_menu(block);
 	const int space = ROSE_MAX(1, (is_menu) ? 6 * factor : 3 * factor);
 	bool is_vertical_bar = (layout->w == 0);
 	UI_block_layout_set_current(block, layout);
-	uiBut *but = uiDefBut(block, BUTTP1(type), "", 0, 0, space, space, NULL, 0.0f, 0.0f);
+	uiBut *but = uiDefBut(block, BUTTP1(type), "", 0, 0, space, is_vertical_bar ? UI_UNIT_Y : space, NULL, 0.0f, 0.0f);
 	if (but->type == UI_BTYPE_SEPR_LINE && is_vertical_bar) {
 		uiButSeprLine *but_sepr = (uiButSeprLine *)but;
 		but_sepr->line |= UI_BUT_LINE_VERTICAL;
 	}
+	return but;
+}
+
+int fontstyle_string_width_with_block_aspect(const uiFontStyle *fs, const char *str, const float aspect) {
+	UI_fontstyle_set(fs);
+	return int(RFT_width(fs->fontid, str, -1) * aspect);
+}
+
+/* variable button size in which direction? */
+#define UI_ITEM_VARY_X 1
+#define UI_ITEM_VARY_Y 2
+
+static int ui_layout_vary_direction(uiLayout *layout) {
+	uiLayoutRoot *root = layout->root;
+	return layout->alignment != LAYOUT_ALIGN_EXPAND ? UI_ITEM_VARY_X : UI_ITEM_VARY_Y;
+}
+
+static bool ui_layout_variable_size(uiLayout *layout) {
+	/* Note that this code is probably a bit unreliable, we'd probably want to know whether it's
+	 * variable in X and/or Y, etc. But for now it mimics previous one,
+	 * with addition of variable flag set for children of grid-flow layouts. */
+	return ui_layout_vary_direction(layout) == UI_ITEM_VARY_X;
+}
+
+/**
+ * Factors to apply to #UI_UNIT_X when calculating button width.
+ * This is used when the layout is a varying size, see #ui_layout_variable_size.
+ */
+struct TextIconPadFactor {
+	float text;
+	float icon;
+	float icon_only;
+};
+
+/**
+ * This adds over an icons width of padding even when no icon is used,
+ * this is done because most buttons need additional space (drop-down chevron for example).
+ * menus and labels use much smaller `text` values compared to this default.
+ *
+ * \note It may seem odd that the icon only adds 0.25, but taking margins into account it's fine,
+ * except for #ui_text_pad_compact where a bit more margin is required.
+ */
+constexpr TextIconPadFactor ui_text_pad_default = {1.50f, 0.25f, 0.0f};
+
+/** #ui_text_pad_default scaled down. */
+constexpr TextIconPadFactor ui_text_pad_compact = {1.25f, 0.35f, 0.0f};
+
+/** Least amount of padding not to clip the text or icon. */
+constexpr TextIconPadFactor ui_text_pad_none = {0.25f, 1.50f, 0.0f};
+
+/**
+ * Estimated size of text + icon.
+ */
+ROSE_INLINE int ui_text_icon_width_ex(uiLayout *layout, const char *name, int icon, const TextIconPadFactor &pad_factor, const uiFontStyle *fstyle) {
+	const int unit_x = UI_UNIT_X * (layout->scale[0] ? layout->scale[0] : 1.0f);
+	const bool has_name = name && name[0] != '\0';
+
+	/* When there is no text, always behave as if this is an icon-only button
+	 * since it's not useful to return empty space. */
+	if (icon && !has_name) {
+		return unit_x * (1.0f + pad_factor.icon_only);
+	}
+
+	if (ui_layout_variable_size(layout)) {
+		if (!icon && !has_name) {
+			return unit_x * (1.0f + pad_factor.icon_only);
+		}
+
+		if (layout->alignment != LAYOUT_ALIGN_EXPAND) {
+			// layout->fixed_size_set(true);
+		}
+
+		float margin = pad_factor.text;
+		if (icon) {
+			margin += pad_factor.icon;
+		}
+
+		const float aspect = UI_layout_block(layout)->aspect;
+		return fontstyle_string_width_with_block_aspect(fstyle, name, aspect) + int(ceilf(unit_x * margin));
+	}
+	return unit_x * 10;
+}
+
+uiBut *UI_layout_item_simple(uiLayout *layout, const char *name, int icon, uiButtonTypeWithPointerType type = BUTTP1(UI_BTYPE_LABEL)) {
+	uiBlock *block = UI_layout_block(layout);
+
+	UI_block_layout_set_current(block, layout);
+	// UI_block_new_button_group(block, 0);
+
+	if (layout->root->type == ITEM_LAYOUT_MENU && !icon) {
+		icon = ICON_BLANK1;
+	}
+
+	const uiStyle *style = UI_style_get();
+	const int w = ui_text_icon_width_ex(layout, name, icon, ui_text_pad_none, &style->widget);
+
+	uiBut *but;
+	if (icon && name && name[0]) {
+		but = uiDefIconTextBut(block, type, icon, name, 0, 0, w, UI_UNIT_Y, NULL, 0, 0);
+	}
+	else if (icon) {
+		but = uiDefIconBut(block, type, icon, 0, 0, w, UI_UNIT_Y, NULL, 0, 0);
+	}
+	else {
+		but = uiDefBut(block, type, name, 0, 0, w, UI_UNIT_Y, NULL, 0, 0);
+	}
+
+	if (layout->alignment == LAYOUT_ALIGN_RIGHT) {
+		but->draw &= ~UI_BUT_TEXT_LEFT;
+		but->draw |= UI_BUT_TEXT_RIGHT;
+	}
+
+	return but;
+}
+
+uiBut *UI_layout_label(uiLayout *layout, const char *name, int icon) {
+	return UI_layout_item_simple(layout, name, icon);
 }
 
 ROSE_INLINE int ui_item_fit(const int flex, const int pos, const int all, const int available, const bool is_last, const int alignment) {
@@ -990,7 +1110,9 @@ void template_header(uiLayout *layout, rContext *C) {
 	uiLayout *absolute = UI_layout_absolute(layout);
 	uiBlock *block = UI_layout_block(absolute);
 
-	// ED_area_header_switch_button(C, block, 0);
+	const int pad = HEADERY - UI_UNIT_Y * 1.1f;
+
+	ED_area_header_switch_button(C, block, pad / 2);
 }
 
 /** \} */

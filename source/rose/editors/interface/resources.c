@@ -26,6 +26,9 @@ const unsigned char *UI_GetThemeColorPtr(Theme *theme, int spacetype, int color)
 			case SPACE_EMPTY: {
 				ts = &theme->space_empty;
 			} break;
+			case SPACE_ACTION: {
+				ts = &theme->space_action;
+			} break;
 			case SPACE_VIEW3D: {
 				ts = &theme->space_view3d;
 			} break;

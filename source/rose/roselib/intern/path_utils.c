@@ -421,6 +421,23 @@ const char *LIB_path_basename(const char *path) {
 	return filename ? filename + 1 : path;
 }
 
+size_t LIB_path_slash_ensure_ex(char *path, size_t path_maxncpy, size_t path_len) {
+	ROSE_assert(LIB_strlen(path) == path_len);
+	ROSE_assert(path_len < path_maxncpy);
+	if (path_len == 0 || !LIB_path_slash_is_native_compat(path[path_len - 1])) {
+		/* Avoid unlikely buffer overflow. */
+		if (path_len + 1 < path_maxncpy) {
+			path[path_len++] = SEP;
+			path[path_len] = '\0';
+		}
+	}
+	return path_len;
+}
+
+size_t LIB_path_slash_ensure(char *path, size_t path_maxncpy) {
+	return LIB_path_slash_ensure_ex(path, path_maxncpy, LIB_strnlen(path, path_maxncpy));
+}
+
 /** \} */
 
 /* -------------------------------------------------------------------- */

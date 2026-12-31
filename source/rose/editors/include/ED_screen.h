@@ -25,6 +25,33 @@ struct wmWindow;
 /** \name Common Operator Utilities
  * \{ */
 
+/**
+ * For animation playback operator, stored in #bScreen.animtimer.customdata.
+ */
+typedef struct ScreenAnimData {
+	struct ARegion *region;		/* do not read from this, only for comparing if region exists */
+	int redraws;				/* flags for redrawing */
+	int flag;					/* flags for playback */
+	int frame_start;			/* frame that playback was started from */
+	int frame_next;				/* next frame to go to (when ANIMPLAY_FLAG_USE_NEXT_FRAME is set) */
+	double lagging_frame_count; /* used for frame dropping */
+	bool from_anim_edit;		/* playback was invoked from animation editor */
+} ScreenAnimData;
+
+/** #ScreenAnimData.flag */
+enum {
+	/* user-setting - frame range is played backwards */
+	ANIMPLAY_FLAG_REVERSE = (1 << 0),
+	/* temporary - playback just jumped to the start/end */
+	ANIMPLAY_FLAG_JUMPED = (1 << 1),
+	/* drop frames as needed to maintain framerate */
+	ANIMPLAY_FLAG_SYNC = (1 << 2),
+	/* don't drop frames (and ignore SCE_FRAME_DROP flag) */
+	ANIMPLAY_FLAG_NO_SYNC = (1 << 3),
+	/* use nextfra at next timer update */
+	ANIMPLAY_FLAG_USE_NEXT_FRAME = (1 << 4),
+};
+
 bool ED_operator_screen_active(struct rContext *C);
 
 /** \} */
@@ -185,8 +212,25 @@ void ED_screen_scene_change(struct rContext *C, struct wmWindow *window, struct 
 /** \} */
 
 /* -------------------------------------------------------------------- */
+/** \name Scene Animation
+ * \{ */
+
+/**
+ * redraws: uses defines from `stime->redraws`
+ * \param enable: 1 - forward on, -1 - backwards on, 0 - off.
+ */
+void ED_screen_animation_timer(struct rContext *C, int redraws, int sync, int enable);
+void ED_screen_animation_timer_update(struct Screen *screen, int redraws);
+
+void ED_update_for_newframe(struct Main *main, struct Depsgraph *depsgraph);
+
+/** \} */
+
+/* -------------------------------------------------------------------- */
 /** \name Screen Operators
  * \{ */
+
+struct Screen *ED_screen_animation_playing(const struct WindowManager *wm);
 
 void ED_operatortypes_screen(void);
 

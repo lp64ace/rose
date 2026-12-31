@@ -27,6 +27,7 @@ void file_sfile_to_operator_ex(rContext *C, Main *main, wmOperator *op, SpaceFil
 	char dir[FILE_MAX];
 
 	LIB_strcpy(dir, sizeof(dir), params->dir);
+	LIB_path_slash_ensure(dir, FILE_MAX);
 
 	/* XXX, not real length */
 	if (params->file[0]) {

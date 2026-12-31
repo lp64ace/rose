@@ -874,7 +874,7 @@ static struct {
 
 #include <stdio.h>
 
-void widgetbase_draw_cache_flush() {
+void widgetbase_draw_cache_flush(void) {
 	const float checker_params[3] = {UI_ALPHA_CHECKER_DARK / 255.0f, UI_ALPHA_CHECKER_LIGHT / 255.0f, 8.0f};
 
 	if (GWidgetBaseBatch.count == 0) {
@@ -1099,6 +1099,11 @@ static void widget_draw_icon(const uiBut *but, int icon, float alpha, const rcti
 		return;
 	}
 
+	/* this icon doesn't need draw... */
+	if (icon == ICON_BLANK1 && (but->flag & UI_ICON_SUBMENU) == 0) {
+		return;
+	}
+
 	const float aspect = but->block->aspect;
 	const float height = ICON_DEFAULT_HEIGHT / aspect;
 
@@ -1109,7 +1114,7 @@ static void widget_draw_icon(const uiBut *but, int icon, float alpha, const rcti
 
 	GPU_blend(GPU_BLEND_ALPHA);
 
-	if (icon) {
+	if (icon && icon != ICON_BLANK1) {
 		const float ofs = 1.0f / aspect;
 		float xs, ys;
 

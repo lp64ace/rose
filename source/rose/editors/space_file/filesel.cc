@@ -93,6 +93,7 @@ FileSelectParams *ED_fileselect_ensure_active_params(SpaceFile *sfile) {
 		if (params->dir[0]) {
 			LIB_path_absolute(params->dir, sizeof(params->dir), params->dir);
 			LIB_path_normalize_unc(params->dir, sizeof(params->dir));
+			LIB_path_slash_ensure(params->dir, sizeof(params->dir));
 		}
 
 		params->flag = 0;
@@ -114,6 +115,11 @@ FileSelectParams *ED_fileselect_ensure_active_params(SpaceFile *sfile) {
 				}
 			}
 		}
+	}
+	else {
+		/* default values, if no operator */
+		params->type = FILE_ROSE;
+		params->flag &= ~FILE_DIRSEL_ONLY;
 	}
 
 	fileselect_initialize_params_common(sfile, params);

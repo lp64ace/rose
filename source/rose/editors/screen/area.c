@@ -1032,8 +1032,8 @@ int ED_area_header_switch_button(const rContext *C, uiBlock *block, int yco) {
 	int xco = 0.4 * UI_UNIT_X;
 
 	PointerRNA ptr = RNA_pointer_create_discrete(&screen->id, &RNA_Area, area);
-	uiDefBut_RNA(block, UI_BTYPE_MENU, "", xco, yco, UI_UNIT_X, UI_UNIT_Y, &ptr, "type", 0, 0, 0);
-	return xco + 1.1f * UI_UNIT_X;
+	uiDefBut_RNA(block, UI_BTYPE_MENU, "", xco, yco, 1.6f * UI_UNIT_X, UI_UNIT_Y, &ptr, "ui_type", 0, 0, 0);
+	return xco + 1.7f * UI_UNIT_X;
 }
 
 void screen_area_spacelink_add(ScrArea *area, int spacetype) {

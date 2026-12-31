@@ -22,6 +22,7 @@ set(INC_SYS
 
 set(SRC
 	object_select.c
+	object_add.c
 	
 )
 

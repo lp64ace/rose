@@ -322,7 +322,7 @@ void WM_window_viewport(wmWindow *window) {
  * \{ */
 
 typedef struct WindowDrawCB {
-	struct WindowDrawCB *next, *prev;
+	struct WindowDrawCB *prev, *next;
 
 	void (*draw)(const struct wmWindow *, void *);
 	void *customdata;
@@ -528,7 +528,8 @@ void wm_window_draw(rContext *C, wmWindow *window) {
 	wm_draw_window_onscreen(C, window, -1);
 }
 
-void wm_window_update_animation_time(WindowManager *wm, wmWindow *window) {
+/** TODO: make this a timer! */
+void wm_window_update_time(WindowManager *wm, wmWindow *window) {
 	Screen *screen = WM_window_get_active_screen(window);
 
 	double t = GTK_elapsed_time(wm->handle);
@@ -537,8 +538,7 @@ void wm_window_update_animation_time(WindowManager *wm, wmWindow *window) {
 	window->delta_time = (float)dt;
 	window->fps = 1.0f / (float)dt;
 
-	/** 30 frames per second updates for the statistics. */
-	if (t - window->runtime.last_frame_statistics_reset_time >= 0.5f) {
+	if (t - window->runtime.last_frame_statistics_reset_time >= 1.0f) {
 		double duration = t - window->runtime.last_frame_statistics_reset_time;
 		memcpy(&window->runtime.last, &window->runtime.next, sizeof(window->runtime.last));
 		window->runtime.last_frame_statistics_reset_time = t;
@@ -560,12 +560,6 @@ void wm_window_update_animation_time(WindowManager *wm, wmWindow *window) {
 	window->runtime.next.frames_per_second++;
 	window->runtime.next.frame_min_time = ROSE_MIN(window->runtime.next.frame_min_time, 1e3f * dt);
 	window->runtime.next.frame_max_time = ROSE_MAX(window->runtime.next.frame_max_time, 1e3f * dt);
-
-	Scene *scene;
-	if ((scene = WM_window_get_active_scene(window))) {
-		KER_scene_time_step(scene, dt);
-	}
-
 	window->last_draw += dt;
 }
 
@@ -661,7 +655,7 @@ void WM_do_draw(rContext *C) {
 
 		/* Quick test to prevent changing window drawable. */
 		if (wm_draw_update_test_window(main, C, wm, window)) {
-			wm_window_update_animation_time(wm, window);
+			wm_window_update_time(wm, window);
 			wm_window_make_drawable(wm, window);
 			wm_window_draw(C, window);
 

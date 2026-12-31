@@ -125,7 +125,7 @@ typedef struct PolyFill {
 
 /** Circular double linked-list. */
 typedef struct PolyIndex {
-	struct PolyIndex *next, *prev;
+	struct PolyIndex *prev, *next;
 	uint32_t index;
 	eSign sign;
 } PolyIndex;

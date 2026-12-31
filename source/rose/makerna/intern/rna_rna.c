@@ -6,6 +6,25 @@
 #include "rna_internal.h"
 #include "rna_internal_types.h"
 
+/* -------------------------------------------------------------------- */
+/** \name Generic Enum's
+ * \{ */
+
+/* Reuse for dynamic types. */
+
+const EnumPropertyItem rna_enum_dummy_NULL_items[] = {
+	{0, NULL, 0, NULL, NULL},
+};
+
+/* Reuse for dynamic types with default value. */
+
+const EnumPropertyItem rna_enum_dummy_DEFAULT_items[] = {
+	{0, "DEFAULT", 0, "Default", ""},
+	{0, NULL, 0, NULL, NULL},
+};
+
+/** \} */
+
 ROSE_INLINE void rna_def_struct(RoseRNA *rna) {
 	do {
 		StructRNA *structrna = RNA_def_struct(rna, "Struct", NULL);

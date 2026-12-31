@@ -3,6 +3,7 @@
 #include "KER_layer.h"
 #include "KER_main.h"
 #include "KER_mesh.h"
+#include "KER_modifier.h"
 #include "KER_scene.h"
 #include "KER_object.h"
 #include "KER_report.h"
@@ -24,48 +25,20 @@
 #include "IO_psk.h"
 
 #include "importer/psa_import_anim.hh"
+#include "importer/psk_import_common.hh"
 #include "importer/psk_import_mesh.hh"
 
 namespace rose::io::psk {
 
-struct PskImportContext {
-	const void *data;
-	size_t size;
-
-	char filename[MAX_ID_NAME];
-
-	Main *main;
-	Scene *scene;
-
-	rose::Vector<Object *> imported_objects;
-	rose::Vector<Mesh *> imported_meshes;
-
-	PskImportContext(Main *main, Scene *scene, const void *data, size_t size, const char *filepath) : main(main), scene(scene), data(data), size(size) {
-		LIB_strcpy(filename, sizeof(filename), "UnnamedUnrealEnginePackage");
-		if (filepath) {
-			LIB_path_split_dir_file(filepath, NULL, 0, filename, ARRAY_SIZE(filename));
-		}
-	}
-
-	bool import_meshes();
-	bool import_objects();
-	bool import_animation(double fps);
-
-};
-
 bool PskImportContext::import_meshes() {
-	Mesh *mesh = rose::io::psk::import_mesh(this->main, this->scene, this->data, this->size, this->filename);
-	this->imported_meshes.append(mesh);
+	if (rose::io::psk::import_mesh(this, this->data, this->size, this->filename)) {
+		/** No-op */
+	}
 
 	return !this->imported_meshes.is_empty();
 }
 
 bool PskImportContext::import_objects() {
-	for (Mesh *mesh : this->imported_meshes) {
-		Object *object = KER_object_add_for_data(this->main, this->scene, OB_MESH, KER_id_name(&mesh->id), &mesh->id, false);
-		this->imported_objects.append(object);
-	}
-
 	return !this->imported_objects.is_empty();
 }
 

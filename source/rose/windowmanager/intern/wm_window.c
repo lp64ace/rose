@@ -219,6 +219,17 @@ void WM_window_close(rContext *C, wmWindow *window, bool do_free) {
 	}
 }
 
+void wm_window_timers_delete_removed(WindowManager *wm) {
+	LISTBASE_FOREACH_MUTABLE(wmTimer *, wt, &wm->runtime->timers) {
+		if ((wt->flag & WM_TIMER_TAGGED_FOR_REMOVAL) == 0) {
+			continue;
+		}
+
+		LIB_remlink(&wm->runtime->timers, wt);
+		MEM_freeN(wt);
+	}
+}
+
 /** Do not call this for active windows since it will not delete the screen draw buffers. */
 void WM_window_free(WindowManager *wm, wmWindow *window) {
 	/**
@@ -231,6 +242,16 @@ void WM_window_free(WindowManager *wm, wmWindow *window) {
 	LIB_remlink(&wm->windows, window);
 
 	KER_screen_area_map_free(&window->global_areas);
+
+	LISTBASE_FOREACH_MUTABLE(wmTimer *, wt, &wm->runtime->timers) {
+		if (wt->flag & WM_TIMER_TAGGED_FOR_REMOVAL) {
+			continue;
+		}
+		if (wt->window == window) {
+			WM_event_timer_remove(wm, window, wt);
+		}
+	}
+	wm_window_timers_delete_removed(wm);
 
 	if (window->handle) {
 		wm_window_tiny_window_destroy(wm, window);

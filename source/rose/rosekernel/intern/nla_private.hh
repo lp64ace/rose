@@ -81,6 +81,7 @@ typedef struct NlaEvalChannel {
 	struct NlaEvalData *owner;
 
 	/** Original RNA path string and property key */
+	FCurve *fcurve;
 	const char *rna_path;
 	NlaEvalChannelKey key;
 

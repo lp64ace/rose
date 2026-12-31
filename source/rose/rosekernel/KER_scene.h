@@ -45,6 +45,9 @@ void KER_scene_base_flag_to_objects(struct ViewLayer *view_layer);
 /** \name Scene Render Data
  * \{ */
 
+void KER_scene_graph_update_for_newframe_ex(struct Depsgraph *depsgraph, const bool clear_recalc);
+void KER_scene_graph_update_for_newframe(struct Depsgraph *depsgraph);
+
 void KER_scene_time_step(struct Scene *scene, float dt);
 float KER_scene_frame_get(const struct Scene *scene);
 void KER_scene_frame_set(struct Scene *scene, float ctime);

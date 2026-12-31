@@ -124,6 +124,22 @@ typedef struct SpaceFile {
 /** \} */
 
 /* -------------------------------------------------------------------- */
+/** \name Action Space
+ * \{ */
+
+typedef struct SpaceAction {
+	struct SpaceLink *prev, *next;
+
+	int spacetype;
+	int flag;
+
+	ListBase regionbase;
+	/** End of 'SpaceLink' header. */
+} SpaceAction;
+
+/** \} */
+
+/* -------------------------------------------------------------------- */
 /** \name View3D Space
  * \{ */
 
@@ -155,6 +171,7 @@ enum {
 	SPACE_STATUSBAR,
 	SPACE_TOPBAR,
 	SPACE_VIEW3D,
+	SPACE_ACTION,
 	SPACE_PROPERTIES,
 	SPACE_FILE,
 };

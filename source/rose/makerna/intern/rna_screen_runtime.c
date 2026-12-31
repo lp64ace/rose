@@ -5,9 +5,11 @@
 #include "ED_screen.h"
 
 #include "KER_context.h"
+#include "KER_screen.h"
 
 #include "RNA_access.h"
 #include "RNA_define.h"
+#include "RNA_enum_types.h"
 #include "RNA_prototypes.h"
 
 #include "WM_api.h"
@@ -19,6 +21,8 @@
 /* -------------------------------------------------------------------- */
 /** \name Area RNA Definition Functions
  * \{ */
+
+/* type */
 
 int rna_Area_type_get(PointerRNA *ptr) {
 	ScrArea *area = (ScrArea *)(ptr->data);
@@ -74,6 +78,79 @@ void rna_Area_type_update(rContext *C, PointerRNA *ptr) {
 			CTX_wm_window_set(C, ctx_window);
 		}
 	}
+}
+
+/* ui_type */
+
+int rna_Area_ui_type_get(PointerRNA *ptr) {
+	ScrArea *area = (ScrArea *)(ptr->data);
+	/* This is for the Python API which may inspect empty areas. */
+	if (area->spacetype == SPACE_EMPTY) {
+		return SPACE_EMPTY;
+	}
+	const int area_type = rna_Area_type_get(ptr);
+	const bool area_changing = area->butspacetype != SPACE_EMPTY;
+	int value = area_type << 16;
+
+	/* Area->type can be nullptr when not yet initialized (for example when accessed
+	 * through the outliner or API when not visible), or it can be wrong while
+	 * the area type is changing.
+	 * So manually do the lookup in those cases, but do not actually change area->type
+	 * since that prevents a proper exit when the area type is changing.
+	 * Logic copied from `ED_area_init()`. */
+	SpaceType *type = area->type;
+	if (type == NULL || area_changing) {
+		type = KER_spacetype_from_id(area_type);
+		if (type == NULL) {
+			type = KER_spacetype_from_id(SPACE_VIEW3D);
+		}
+		ROSE_assert(type != NULL);
+	}
+	return value;
+}
+
+void rna_Area_ui_type_set(PointerRNA *ptr, int value) {
+	ScrArea *area = (ScrArea *)(ptr->data);
+	const int space_type = value >> 16;
+	/* Empty areas are locked. */
+	if ((space_type == SPACE_EMPTY) || (area->spacetype == SPACE_EMPTY)) {
+		return;
+	}
+	SpaceType *st = KER_spacetype_from_id(space_type);
+
+	rna_Area_type_set(ptr, space_type);
+}
+
+void rna_Area_ui_type_update(rContext *C, PointerRNA *ptr) {
+	ScrArea *area = (ScrArea *)(ptr->data);
+	rna_Area_type_update(C, ptr);
+	ED_area_tag_refresh(area);
+}
+
+const EnumPropertyItem *rna_Area_ui_type_itemf(rContext *C, PointerRNA *ptr, PropertyRNA *property, bool *r_free) {
+	EnumPropertyItem *item = NULL;
+	int totitem = 0;
+
+	ScrArea *area = (ScrArea *)(ptr->data);
+	const EnumPropertyItem *item_from = rna_enum_space_type_items;
+	if (area->spacetype != SPACE_EMPTY) {
+		item_from += 1; /* +1 to skip SPACE_EMPTY */
+	}
+
+	for (; item_from->identifier; item_from++) {
+		if (ELEM(item_from->value, SPACE_TOPBAR, SPACE_STATUSBAR)) {
+			continue;
+		}
+
+		SpaceType *st = item_from->identifier[0] ? KER_spacetype_from_id(item_from->value) : NULL;
+		int totitem_prev = totitem;
+		RNA_enum_item_add(&item, &totitem, item_from);
+		item[totitem_prev++].value = item_from->value << 16;
+	}
+	RNA_enum_item_end(&item, &totitem);
+	*r_free = true;
+
+	return item;
 }
 
 /** \} */

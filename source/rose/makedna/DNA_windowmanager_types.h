@@ -125,6 +125,7 @@ enum {
 typedef struct WindowManager_Runtime {
 	struct wmKeyConfig *defaultconf;
 
+	ListBase timers;
 	ListBase operators;
 	ListBase keymaps;
 	ListBase keyconfigs;

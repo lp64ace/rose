@@ -400,3 +400,19 @@ void DEG_ids_clear_recalc(Depsgraph *depsgraph, bool backup) {
 	}
 	memset(deg_graph->id_type_updated, 0, sizeof(deg_graph->id_type_updated));
 }
+
+void DEG_ids_restore_recalc(Depsgraph *depsgraph) {
+	deg::Depsgraph *deg_graph = reinterpret_cast<deg::Depsgraph *>(depsgraph);
+
+	for (deg::IDNode *id_node : deg_graph->id_nodes) {
+		id_node->id_cow->recalc |= id_node->id_cow_recalc_backup;
+		id_node->id_cow_recalc_backup = 0;
+	}
+
+	for (const int64_t i : rose::IndexRange(INDEX_ID_MAX)) {
+		if (deg_graph->id_type_updated_backup[i] != 0) {
+			deg_graph->id_type_updated[i] = 1;
+		}
+	}
+	memset(deg_graph->id_type_updated_backup, 0, sizeof(deg_graph->id_type_updated_backup));
+}

@@ -58,6 +58,8 @@ typedef struct Screen {
 
 	/** Active region that has mouse focus. */
 	struct ARegion *active_region;
+	/** If set, screen has timer handler added in window. */
+	struct wmTimer *animtimer;
 } Screen;
 
 typedef struct ScrVert {

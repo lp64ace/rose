@@ -63,7 +63,8 @@ void DEG_graph_id_type_tag(struct Depsgraph *depsgraph, short id_type);
 void DEG_id_type_tag(struct Main *main, short id_type);
 
 /** Clear recalc flags after editors or renderers have handled updates. */
-void DEG_ids_clear_recalc(Depsgraph *depsgraph, bool backup);
+void DEG_ids_clear_recalc(struct Depsgraph *depsgraph, bool backup);
+void DEG_ids_restore_recalc(struct Depsgraph *depsgraph);
 
 /** \} */
 

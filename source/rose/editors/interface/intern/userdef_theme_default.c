@@ -194,6 +194,12 @@ const Theme U_theme_default = {
 		.text_hi = RGBA(0xffffffff),
 		.header = RGBA(0x303030b3),
 	},
+	.space_action = {
+		.back = RGBA(0x30303000),
+		.text = RGBA(0xa6a6a6ff),
+		.text_hi = RGBA(0xffffffff),
+		.header = RGBA(0x303030b3),
+	},
 	.space_view3d = {
 		.back = RGBA(0x3d3d3dff),
 		.text = RGBA(0xe6e6e6ff),

@@ -18,7 +18,7 @@ typedef struct DRWInstanceData {
 } DRWInstanceData;
 
 typedef struct DRWInstanceDataList {
-	struct DRWInstanceDataList *next, *prev;
+	struct DRWInstanceDataList *prev, *next;
 	/* Linked lists for all possible data pool size */
 	DRWInstanceData *idata_head[MAX_INSTANCE_DATA_SIZE];
 	DRWInstanceData *idata_tail[MAX_INSTANCE_DATA_SIZE];

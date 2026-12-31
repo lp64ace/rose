@@ -42,6 +42,7 @@ set(LIB
 	rose::intern::guardedalloc
 	rose::source::editors::interface
 	rose::source::rosekernel
+	rose::source::depsgraph
 	rose::source::dna
 	rose::source::rna
 	rose::source::rosefont

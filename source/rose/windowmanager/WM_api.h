@@ -14,6 +14,7 @@ extern "C" {
 struct rContext;
 struct PanelType;
 struct EnumPropertyItem;
+struct wmTimer;
 
 /* -------------------------------------------------------------------- */
 /** \name Main Loop
@@ -46,7 +47,72 @@ void WM_clipboard_text_set(struct rContext *C, const char *buf, bool selection);
 /** \name Time
  * \{ */
 
-float WM_time(struct rContext *C);
+typedef struct wmTimer {
+	struct wmTimer *prev, *next;
+
+	/** Window this timer is attached to (optional). */
+	struct wmWindow *window;
+
+	/** Set by timer user. */
+	double time_step;
+	/** Set by timer user, goes to event system. */
+	int event_type;
+	/** Various flags controlling timer options, see below. */
+	int flag;
+	/** Set by timer user, to allow custom values. */
+	void *customdata;
+
+	/** Total running time in seconds. */
+	double time_duration;
+	/** Time since previous step in seconds. */
+	double time_delta;
+
+	/** Internal, last time timer was activated. */
+	double time_last;
+	/** Internal, next time we want to activate the timer. */
+	double time_next;
+	/** Internal, when the timer started. */
+	double time_start;
+	/** Internal, put timers to sleep when needed. */
+	bool sleep;
+} wmTimer;
+
+/** #wmTimer->flag */
+enum {
+	/** Do not attempt to free custom-data pointer even if non-NULL. */
+	WM_TIMER_NO_FREE_CUSTOM_DATA = 1 << 0,
+
+	/* Internal flags, should not be used outside of WM code. */
+	/**
+	 * This timer has been tagged for removal and deletion, handled by WM code to ensure timers are
+	 * deleted in a safe context.
+	 */
+	WM_TIMER_TAGGED_FOR_REMOVAL = 1 << 16,
+};
+
+double WM_time(struct rContext *C);
+/**
+ * This timer system only gives maximum 1 timer event per redraw cycle,
+ * to prevent queues to get overloaded.
+ * - Timer handlers should check for delta to decide if they just update, or follow real time.
+ * - Timer handlers can also set duration to match frames passed.
+ *
+ * \param sleep_us_p: The number of microseconds to sleep which may be reduced by this function
+ * to account for timers that would run during the anticipated sleep period.
+ */
+bool WM_window_timers_process(struct rContext *C, int *r_sleep_us);
+
+/**
+ * At maximum, every time_step seconds it triggers `event_type` events.
+ */
+struct wmTimer *WM_event_timer_add(struct WindowManager *wm, struct wmWindow *window, int event_type, double time_step);
+void WM_event_timer_free_data(struct wmTimer *timer);
+
+/**
+ * Mark the given `timer` to be removed, actual removal and deletion is deferred and handled
+ * internally by the window manager code.
+ */
+void WM_event_timer_remove(struct WindowManager *wm, struct wmWindow *win, struct wmTimer *timer);
 
 /** \} */
 

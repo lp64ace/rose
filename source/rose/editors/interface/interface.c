@@ -38,6 +38,10 @@
 #include <ctype.h>
 #include <stdio.h>
 
+static void ui_def_but_rna__menu(struct rContext *C, uiLayout *layout, void *but_p);
+static void ui_def_but_rna__panel_type(struct rContext *c, uiLayout *layout, void *arg);
+static void ui_def_but_rna__menu_type(struct rContext *c, uiLayout *layout, void *but_p);
+
 /* -------------------------------------------------------------------- */
 /** \name UI Style
  * \{ */
@@ -435,7 +439,43 @@ ROSE_STATIC uiBut *ui_def_but_rna(uiBlock *block, int type, const char *str, int
 	uiMenuCreateFunc func = NULL;
 
 	if ((proptype == PROP_ENUM) && ELEM(type, UI_BTYPE_MENU)) {
-		ROSE_assert_unreachable();
+		bool free;
+		const EnumPropertyItem *item;
+		RNA_property_enum_items(NULL, ptr, property, &item, NULL, &free);
+
+		int value;
+		if (type == UI_BTYPE_MENU) {
+			value = RNA_property_enum_get(ptr, property);
+		}
+		else {
+			value = (int)max;
+		}
+
+		const int i = RNA_enum_from_value(item, value);
+		if (i != -1) {
+			if (!str) {
+				str = item[i].name;
+			}
+			icon = item[i].icon;
+		}
+		else {
+			if (!str) {
+				if (type == UI_BTYPE_MENU) {
+					str = "";
+				}
+				else {
+					str = RNA_property_name(property);
+				}
+			}
+		}
+
+		if (type == UI_BTYPE_MENU) {
+			func = ui_def_but_rna__menu;
+		}
+
+		if (free) {
+			MEM_freeN(item);
+		}
 	}
 	else {
 		if (!str) {
@@ -1022,6 +1062,8 @@ static void ui_but_update_select_flag(uiBut *but, double *value) {
 	}                                       \
 	((void)0)
 
+#define B_NOP -1
+
 void ui_but_value_set(uiBut *but, double value) {
 	if (but->rna_property) {
 		PropertyRNA *property = but->rna_property;
@@ -1051,6 +1093,9 @@ void ui_but_value_set(uiBut *but, double value) {
 					else {
 						RNA_property_float_set(&but->rna_pointer, property, (float)value);
 					}
+				} break;
+				case PROP_ENUM: {
+					RNA_property_enum_set(&but->rna_pointer, property, value);
 				} break;
 				default: {
 					ROSE_assert_unreachable();
@@ -1213,15 +1258,11 @@ void ui_but_update(uiBut *but, bool validate) {
 				}
 			}
 			else {
-				if (!ui_but_is_editing(but)) {
-					char str[UI_MAX_DRAW_STR];
-					ui_but_string_get(but, str, ARRAY_SIZE(str));
-					LIB_strcpy(but->drawstr, ARRAY_SIZE(but->drawstr), str);
-				}
+				LIB_strcpy(but->drawstr, ARRAY_SIZE(but->drawstr), but->str);
 			}
 		} break;
 		case UI_BTYPE_TEXT: {
-			if (!but->editstr) {
+			if (!ui_but_is_editing(but)) {
 				char str[UI_MAX_DRAW_STR];
 				ui_but_string_get(but, str, UI_MAX_DRAW_STR);
 				LIB_strnformat(but->drawstr, ARRAY_SIZE(but->drawstr), "%s%s", but->str, str);
@@ -2312,7 +2353,188 @@ void UI_panel_label_offset(const uiBlock *block, int *r_x, int *r_y) {
 /** \name UI Button Prototypes
  * \{ */
 
-static void ui_def_but_rna__menu(struct rContext *C, uiLayout *layout, void *but_p);
+static void ui_def_but_rna__menu(struct rContext *C, uiLayout *layout, void *but_p) {
+	uiBlock *block = UI_layout_block(layout);
+	uiPopupBlockHandle *handle = block->handle;
+	uiBut *but = (uiBut *)but_p;
+	const int current_value = RNA_property_enum_get(&but->rna_pointer, but->rna_property);
+
+	/* see comment in ui_item_enum_expand, re: `uiname`. */
+	const EnumPropertyItem *item_array;
+
+	block->flag |= UI_BLOCK_MOVEMOUSE_QUIT;
+
+	bool free;
+	RNA_property_enum_items(C, &but->rna_pointer, but->rna_property, &item_array, NULL, &free);
+
+	/* We don't want nested rows, cols in menus. */
+	UI_block_layout_set_current(block, layout);
+
+	int totitems = 0;
+	int categories = 0;
+	bool has_item_with_icon = false;
+	int columns = 1;
+	int rows = 0;
+
+	const wmWindow *window = CTX_wm_window(C);
+
+	/* Calculate the maximum number of rows that can fit in half the height of this window. */
+	const float row_height = (float)UI_UNIT_Y / but->block->aspect;
+	const float vertical_space = (float)WM_window_size_y(window) / 2.0f - UI_UNIT_Y * 3.0f;
+	const int max_rows = ROSE_MAX((vertical_space / row_height) - 1, 1);
+
+	float text_width = 0.0f;
+	RFT_size(RFT_default(), UI_style_get()->widget.points);
+	int col_rows = 0;
+	float col_width = 0.0f;
+
+	for (const EnumPropertyItem *item = item_array; item->identifier; item++, totitems++) {
+		col_rows++;
+		if (col_rows > 1 && (col_rows > max_rows || (!item->identifier[0] && item->name))) {
+			columns++;
+			text_width += col_width;
+			col_width = 0;
+			col_rows = 0;
+		}
+		if (!item->identifier[0] && item->name) {
+			categories++;
+			/* The category name adds to the column length. */
+			col_rows++;
+		}
+		if (item->icon) {
+			has_item_with_icon = true;
+		}
+		if (item->name && item->name[0]) {
+			float item_width = RFT_width(RFT_default(), item->name, -1);
+			col_width = ROSE_MAX(col_width, item_width + 100.0f);
+		}
+		rows = ROSE_MAX(rows, col_rows);
+	}
+	text_width += col_width;
+	text_width /= but->block->aspect;
+
+	if (categories == 0) {
+		/* Long lists without categories (section titles) can be wrapped
+		 * to any nice combination of columns and rows. First use (long-
+		 * standing) code that wraps most lists pleasantly. */
+		columns = ROSE_MAX((totitems + 20) / 20, 1);
+		if (columns > 8) {
+			columns = (totitems + 25) / 25;
+		}
+		/* If above results in more rows than can fit in available vertical
+		 * space, then break it into columns of rows of maximum length. */
+		if ((totitems / columns) > max_rows) {
+			columns = ROSE_MAX((totitems + col_rows) / max_rows, 1);
+		}
+		rows = ROSE_MAX(totitems / columns, 1);
+		while (rows * columns < totitems) {
+			rows++;
+		}
+	}
+
+	/* If the estimated width of the menu is wider than the width of
+	 * this window, then we have to collapse it to a single column. */
+	if (columns > 1 && text_width > WM_window_size_x(window)) {
+		columns = 1;
+		rows = totitems;
+	}
+
+	const char *title = RNA_property_name(but->rna_property);
+
+	/* Is there a non-blank label before this button on the same row? */
+	uiBut *but_prev = ui_but_prev_editable(but);
+	const bool prior_label = but_prev && but_prev->type == UI_BTYPE_LABEL && but_prev->str[0];	// && but_prev->alignnr == but->alignnr;
+
+	if (title && title[0] && (categories == 0) && (!but->str[0] || !prior_label)) {
+		/* Show title when no categories and calling button has no text or prior label. */
+		uiDefBut(block, BUTTP1(UI_BTYPE_LABEL), title, 0, 0, UI_UNIT_X * 5, UI_UNIT_Y, NULL, 0.0, 0.0);
+		UI_layout_separator(layout, 0.0f, UI_BTYPE_SEPR);
+	}
+
+	/* NOTE: `item_array[...]` is reversed on access. */
+
+	/* create items */
+	// uiLayout *split = layout->split(0.0f, false);
+	uiLayout *split = UI_layout_row(layout, 0);
+
+	bool new_column;
+
+	int column_end = 0;
+	uiLayout *column = NULL;
+	for (int a = 0; a < totitems; a++) {
+		new_column = (a == column_end);
+		if (new_column) {
+			/* start new column, and find out where it ends in advance, so we
+			 * can flip the order of items properly per column */
+			column_end = totitems;
+
+			for (int b = a + 1; b < totitems; b++) {
+				const EnumPropertyItem *item = &item_array[b];
+
+				/* new column on N rows or on separation label */
+				if (((b - a) % rows == 0) || (columns > 1 && !item->identifier[0] && item->name)) {
+					column_end = b;
+					break;
+				}
+			}
+
+			column = UI_layout_col(split, 0);
+		}
+
+		const EnumPropertyItem *item = &item_array[a];
+
+		if (new_column && (categories > 0) && (columns > 1) && item->identifier[0]) {
+			UI_layout_label(column, "", ICON_NONE);
+			UI_layout_separator(column, 0.0f, UI_BTYPE_SEPR_LINE);
+		}
+
+		if (!item->identifier[0]) {
+			if (item->name || columns > 1) {
+				if (item->icon) {
+					UI_layout_label(column, item->name, item->icon);
+				}
+				else if (item->name) {
+					/* Do not use Layout::label here, as our root layout is a menu one,
+					 * it will add a fake blank icon! */
+					uiDefBut(block, BUTTP1(UI_BTYPE_LABEL), item->name, 0, 0, UI_UNIT_X * 5, UI_UNIT_Y, NULL, 0.0, 0.0);
+				}
+			}
+			UI_layout_separator(column, 0.0f, UI_BTYPE_SEPR_LINE);
+		}
+		else {
+			int icon = item->icon;
+
+			/* Use blank icon if there is none for this item (but for some other one) to make sure labels
+			 * align. */
+			if (icon == ICON_NONE && has_item_with_icon) {
+				icon = ICON_BLANK1;
+			}
+
+			uiBut *item_but;
+			if (icon) {
+				item_but = uiDefIconTextBut(block, BUTTP2(UI_BTYPE_BUT_MENU, UI_POINTER_INT), icon, item->name, 0, 0, UI_UNIT_X * 5, UI_UNIT_Y, &handle->retval, INT_MIN, INT_MAX);
+				item_but->retval = B_NOP;
+			}
+			else {
+				item_but = uiDefBut(block, BUTTP2(UI_BTYPE_BUT_MENU, UI_POINTER_INT), item->name, 0, 0, UI_UNIT_X * 5, UI_UNIT_X, &handle->retval, item->value, 0.0);
+				item_but->retval = B_NOP;
+			}
+			if (item->value == current_value) {
+				item_but->flag |= UI_SELECT_DRAW;
+			}
+
+			/* "hardmin" is used to store the value of the enum item. */
+			item_but->hardmin = (float)item->value;
+		}
+	}
+
+	UI_block_layout_set_current(block, layout);
+
+	if (free) {
+		MEM_freeN(item_array);
+	}
+}
+
 static void ui_def_but_rna__panel_type(struct rContext *c, uiLayout *layout, void *arg);
 static void ui_def_but_rna__menu_type(struct rContext *c, uiLayout *layout, void *but_p);
 

@@ -46,6 +46,7 @@ set(LIB
 	rose::source::windowmanager
 	rose::source::editors::screen
 	rose::source::editors::object
+	rose::source::editors::space_action
 	rose::source::editors::space_api
 	rose::source::editors::space_statusbar
 	rose::source::editors::space_topbar

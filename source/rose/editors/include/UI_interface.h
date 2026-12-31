@@ -667,7 +667,8 @@ struct uiBlock *UI_layout_block(struct uiLayout *layout);
 void UI_block_layout_set_current(struct uiBlock *block, struct uiLayout *layout);
 void UI_block_layout_free(struct uiBlock *block);
 
-void UI_layout_separator(struct uiLayout *layout, float factor, int type);
+struct uiBut *UI_layout_separator(struct uiLayout *layout, float factor, int type);
+struct uiBut *UI_layout_label(struct uiLayout *layout, const char *name, int icon);
 
 void UI_layout_scale_x_set(struct uiLayout *layout, float scale);
 void UI_layout_scale_y_set(struct uiLayout *layout, float scale);

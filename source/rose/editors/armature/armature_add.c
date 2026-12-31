@@ -14,7 +14,7 @@ EditBone *ED_armature_ebone_add(Armature *armature, const char *name) {
 
 	bone->weight = 1.0f;
 
-	LIB_addhead(armature->ebonebase, bone);
+	LIB_addtail(armature->ebonebase, bone);
 
 	return bone;
 }

@@ -189,6 +189,11 @@ void ED_screen_exit(rContext *C, wmWindow *window, Screen *screen) {
 
 	CTX_wm_window_set(C, window);
 
+	if (screen->animtimer) {
+		WM_event_timer_remove(wm, window, screen->animtimer);
+	}
+	screen->animtimer = NULL;
+
 	LISTBASE_FOREACH(ARegion *, region, &screen->regionbase) {
 		ED_region_exit(C, region);
 	}

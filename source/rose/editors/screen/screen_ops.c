@@ -12,6 +12,9 @@
 #include "ED_screen.h"
 #include "UI_view2d.h"
 
+#include "DEG_depsgraph.h"
+#include "DEG_depsgraph_query.h"
+
 #include "LIB_assert.h"
 #include "LIB_math_base.h"
 #include "LIB_math_vector.h"
@@ -20,7 +23,9 @@
 #include "LIB_utildefines.h"
 
 #include "KER_global.h"
+#include "KER_layer.h"
 #include "KER_screen.h"
+#include "KER_scene.h"
 
 #include "WM_api.h"
 #include "WM_draw.h"
@@ -665,7 +670,7 @@ ROSE_INLINE bool area_move_set_limits(wmWindow *window, Screen *screen, int dire
 
 	LISTBASE_FOREACH(ScrArea *, area, &screen->areabase) {
 		if (direction == SCREEN_AXIS_H) {
-			int areamin = WIDGET_UNIT;
+			int areamin = HEADERY;
 
 			if (area->v1->vec.y > window_rect.ymin) {
 				areamin += PIXELSIZE;
@@ -1764,6 +1769,231 @@ ROSE_STATIC void SCREEN_OT_space_type_set_or_cycle(wmOperatorType *ot) {
 /** \} */
 
 /* -------------------------------------------------------------------- */
+/** \name Animation Step Operator
+ *
+ * Animation Step.
+ * \{ */
+
+ROSE_STATIC bool match_region_with_redraws(const ScrArea *area, int regiontype, int redraws, bool from_anim_edit) {
+	const int spacetype = area->spacetype;
+	if (regiontype == RGN_TYPE_WINDOW) {
+		switch (spacetype) {
+			case SPACE_VIEW3D:
+				return true;
+		}
+	}
+	return false;
+}
+
+ROSE_STATIC void screen_animation_region_tag_redraw(rContext *C, ScrArea *area, ARegion *region, const Scene *scene, int redraws) {
+	// Exception here!
+
+	ED_region_tag_redraw(region);
+}
+
+/**
+ * This would normally be blocked by modal operators or handlers.
+ * Instead using #wm_event_always_pass we have declared that TIMER events are never blocked by anyone.
+ */
+ROSE_STATIC wmOperatorStatus screen_animation_step_invoke(rContext *C, wmOperator *UNUSED(op), const wmEvent *event) {
+	Screen *screen = CTX_wm_screen(C);
+	wmTimer *wt = screen->animtimer;
+
+	if (!(wt && wt == event->customdata)) {
+		return OPERATOR_PASS_THROUGH;
+	}
+
+	wmWindow *win = CTX_wm_window(C);
+
+	Main *main = CTX_data_main(C);
+	Scene *scene = CTX_data_scene(C);
+	ViewLayer *view_layer = WM_window_get_active_view_layer(win);
+	Depsgraph *depsgraph = KER_scene_get_depsgraph(scene, view_layer);
+	Scene *scene_eval = (depsgraph != NULL) ? DEG_get_evaluated_scene(depsgraph) : NULL;
+	ScreenAnimData *sad = wt->customdata;
+	WindowManager *wm = CTX_wm_manager(C);
+	int sync;
+	double time;
+
+	/* sync, don't sync, or follow scene setting */
+	if (sad->flag & ANIMPLAY_FLAG_SYNC) {
+		sync = 1;
+	}
+	else if (sad->flag & ANIMPLAY_FLAG_NO_SYNC) {
+		sync = 0;
+	}
+	else {
+		sync = 1;
+	}
+
+	if (scene_eval == NULL) {
+		/* Happens when undo/redo system is used during playback, nothing meaningful we can do here. */
+	}
+	else if (scene_eval->id.recalc & ID_RECALC_FRAME_CHANGE) {
+		/* Ignore seek here, the audio will be updated to the scene frame after jump during next
+		 * dependency graph update. */
+	}
+
+	if (sync) {
+		if (sad->flag & ANIMPLAY_FLAG_REVERSE) {
+			KER_scene_time_step(scene, -wt->time_delta);
+		}
+		else {
+			KER_scene_time_step(scene, wt->time_delta);
+		}
+	}
+	else {
+		/* one frame +/- */
+		if (sad->flag & ANIMPLAY_FLAG_REVERSE) {
+			scene->r.cframe--;
+		}
+		else {
+			scene->r.cframe++;
+		}
+	}
+
+	/* reset 'jumped' flag before checking if we need to jump... */
+	sad->flag &= ~ANIMPLAY_FLAG_JUMPED;
+
+	if (sad->flag & ANIMPLAY_FLAG_REVERSE) {
+		/* jump back to end? */
+		if (scene->r.cframe < scene->r.sframe) {
+			scene->r.cframe = scene->r.eframe;
+			sad->flag |= ANIMPLAY_FLAG_JUMPED;
+		}
+	}
+	else {
+		/* jump back to start? */
+		if (scene->r.cframe > scene->r.eframe) {
+			scene->r.cframe = scene->r.sframe;
+			sad->flag |= ANIMPLAY_FLAG_JUMPED;
+		}
+	}
+
+	/* next frame overridden by user action (pressed jump to first/last frame) */
+	if (sad->flag & ANIMPLAY_FLAG_USE_NEXT_FRAME) {
+		scene->r.cframe = sad->frame_next;
+		sad->flag &= ~ANIMPLAY_FLAG_USE_NEXT_FRAME;
+		sad->flag |= ANIMPLAY_FLAG_JUMPED;
+	}
+
+	if (sad->flag & ANIMPLAY_FLAG_JUMPED) {
+		DEG_id_tag_update(&scene->id, ID_RECALC_FRAME_CHANGE);
+	}
+
+	/* since we follow drawflags, we can't send notifier but tag regions ourselves */
+	if (depsgraph != NULL) {
+		ED_update_for_newframe(main, depsgraph);
+	}
+
+	LISTBASE_FOREACH(wmWindow *, window, &wm->windows) {
+		const Screen *win_screen = WM_window_get_active_screen(window);
+
+		LISTBASE_FOREACH(ScrArea *, area, &win_screen->areabase) {
+			LISTBASE_FOREACH(ARegion *, region, &area->regionbase) {
+				bool redraw = false;
+				if (region == sad->region) {
+					redraw = true;
+				}
+				else if (match_region_with_redraws(area, region->regiontype, sad->redraws, sad->from_anim_edit)) {
+					redraw = true;
+				}
+
+				if (redraw) {
+					screen_animation_region_tag_redraw(C, area, region, scene, sad->redraws);
+				}
+			}
+		}
+	}
+
+	return OPERATOR_FINISHED;
+}
+
+ROSE_STATIC void SCREEN_OT_animation_step(wmOperatorType *ot) {
+	/* identifiers */
+	ot->name = "Animation Step";
+	ot->description = "Step through animation by position";
+	ot->idname = "SCREEN_OT_animation_step";
+
+	/* api callbacks */
+	ot->invoke = screen_animation_step_invoke;
+
+	ot->poll = ED_operator_screen_active;
+}
+
+/** \} */
+
+/* -------------------------------------------------------------------- */
+/** \name Animation Playback Operator
+ *
+ * Animation Playback with Timer.
+ * \{ */
+
+Screen *ED_screen_animation_playing(const WindowManager *wm) {
+	LISTBASE_FOREACH(wmWindow *, win, &wm->windows) {
+		Screen *screen = WM_window_get_active_screen(win);
+
+		if (screen->animtimer) {
+			return screen;
+		}
+	}
+
+	return NULL;
+}
+
+wmOperatorStatus ED_screen_animation_play(rContext *C, int sync, int mode) {
+	Screen *screen = CTX_wm_screen(C);
+	Scene *scene = CTX_data_scene(C);
+	Scene *scene_eval = DEG_get_evaluated_scene(CTX_data_ensure_evaluated_depsgraph(C));
+
+	if (ED_screen_animation_playing(CTX_wm_manager(C))) {
+		/* stop playback now */
+		ED_screen_animation_timer(C, 0, 0, 0);
+	}
+	else {
+		ED_screen_animation_timer(C, screen->redraws_flag, sync, mode);
+
+		if (screen->animtimer) {
+			wmTimer *wt = screen->animtimer;
+			ScreenAnimData *sad = wt->customdata;
+			sad->region = CTX_wm_region(C);
+		}
+	}
+
+	return OPERATOR_FINISHED;
+}
+
+ROSE_STATIC wmOperatorStatus screen_animation_play_exec(rContext *C, wmOperator *op) {
+	int mode = (RNA_boolean_get(op->ptr, "reverse")) ? -1 : 1;
+	int sync = -1;
+
+	if (RNA_struct_property_is_set(op->ptr, "sync")) {
+		sync = (RNA_boolean_get(op->ptr, "sync"));
+	}
+
+	return ED_screen_animation_play(C, sync, mode);
+}
+
+ROSE_STATIC void SCREEN_OT_animation_play(wmOperatorType *ot) {
+	PropertyRNA *prop;
+
+	/* identifiers */
+	ot->name = "Play Animation";
+	ot->description = "Play animation";
+	ot->idname = "SCREEN_OT_animation_play";
+
+	/* api callbacks */
+	ot->exec = screen_animation_play_exec;
+
+	ot->poll = ED_operator_screen_active;
+
+	prop = RNA_def_boolean(ot->srna, "reverse", 0, "Play in Reverse", "Animation is played backwards");
+	prop = RNA_def_boolean(ot->srna, "sync", 0, "Sync", "Drop frames to maintain framerate");
+}
+
+/** \} */
+
+/* -------------------------------------------------------------------- */
 /** \name Assigning Operator Types
  * \{ */
 
@@ -1773,6 +2003,9 @@ void ED_operatortypes_screen() {
 	WM_operatortype_append(SCREEN_OT_area_split);
 	WM_operatortype_append(SCREEN_OT_area_join);
 	WM_operatortype_append(SCREEN_OT_space_type_set_or_cycle);
+
+	WM_operatortype_append(SCREEN_OT_animation_play);
+	WM_operatortype_append(SCREEN_OT_animation_step);
 }
 
 /** \} */
@@ -1832,6 +2065,18 @@ void ED_keymap_screen(wmKeyConfig *keyconf) {
 	WM_keymap_add_item(keymap, "SCREEN_OT_area_move", &(KeyMapItem_Params){
 		.type = LEFTMOUSE,
 		.value = KM_PRESS,
+		.modifier = KM_NOTHING,
+	});
+
+	WM_keymap_add_item(keymap, "SCREEN_OT_animation_play", &(KeyMapItem_Params){
+		.type = EVT_SPACEKEY,
+		.value = KM_PRESS,
+		.modifier = KM_NOTHING,
+	});
+
+	WM_keymap_add_item(keymap, "SCREEN_OT_animation_step", &(KeyMapItem_Params){
+		.type = TIMER0,
+		.value = KM_NOTHING,
 		.modifier = KM_NOTHING,
 	});
 

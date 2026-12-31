@@ -1731,6 +1731,28 @@ PropertyRNA *RNA_def_collection_runtime(void *vcontainer, const char *identifier
 	return prop;
 }
 
+/* Dynamic Enums */
+
+void RNA_enum_item_add(EnumPropertyItem **items, int *totitem, const EnumPropertyItem *item) {
+	int tot = *totitem;
+
+	if (tot == 0) {
+		*items = MEM_callocN(sizeof(EnumPropertyItem) * 8, __func__);
+	}
+	else if (tot >= 8 && (tot & (tot - 1)) == 0) {
+		/* Power of two > 8. */
+		*items = MEM_recallocN_id(*items, sizeof(EnumPropertyItem) * tot * 2, __func__);
+	}
+
+	(*items)[tot] = *item;
+	*totitem = tot + 1;
+}
+
+void RNA_enum_item_end(EnumPropertyItem **items, int *totitem) {
+	static const EnumPropertyItem empty = {0, NULL, 0, NULL, NULL};
+	RNA_enum_item_add(items, totitem, &empty);
+}
+
 void RNA_def_property_int_default(PropertyRNA *prop, int value) {
 	StructRNA *srna = DefRNA.nstruct;
 
@@ -1982,7 +2004,7 @@ void RNA_def_property_enum_funcs(PropertyRNA *property, const char *get, const c
 				eproperty->set = (PropEnumSetFunc)set;
 			}
 			if (item) {
-				eproperty->item = (const EnumPropertyItem *)item;
+				eproperty->item_fn = (PropEnumItemFunc)item;
 			}
 		} break;
 		default: {

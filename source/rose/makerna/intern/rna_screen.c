@@ -28,6 +28,15 @@ ROSE_STATIC void rna_def_area(RoseRNA *rna) {
 		RNA_def_property_flag(type, PROP_CONTEXT_UPDATE);
 		RNA_def_property_clear_flag(type, PROP_ANIMATABLE);
 		RNA_def_property_update(type, "rna_Area_type_update");
+
+		PropertyRNA *ui_type = RNA_def_property(area, "ui_type", PROP_ENUM, PROP_NONE);
+		RNA_def_property_enum_items(ui_type, rna_enum_dummy_NULL_items); /* in fact dummy */
+		RNA_def_property_enum_default(ui_type, SPACE_VIEW3D << 16);
+		RNA_def_property_enum_funcs(ui_type, "rna_Area_ui_type_get", "rna_Area_ui_type_set", "rna_Area_ui_type_itemf");
+		RNA_def_property_ui_text(ui_type, "Editor Type", "Current editor type for this area");
+		RNA_def_property_flag(ui_type, PROP_CONTEXT_UPDATE);
+		RNA_def_property_clear_flag(ui_type, PROP_ANIMATABLE);
+		RNA_def_property_update(ui_type, "rna_Area_ui_type_update");
 	} while (false);
 }
 

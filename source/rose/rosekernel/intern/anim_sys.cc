@@ -134,15 +134,29 @@ ROSE_STATIC void animsys_write_orig_anim_rna_array(PointerRNA *pointer, const ch
 	}
 }
 
-ROSE_STATIC void animsys_write_orig_anim_rna(PointerRNA *pointer, const char *path, int index, float value) {
+ROSE_STATIC void animsys_write_orig_anim_rna_ex(PointerRNA *pointer, FCurve *fcurve, const char *path, int index, float value) {
 	PointerRNA ptr_orig;
 	if (!animsys_construct_orig_pointer_rna(pointer, &ptr_orig)) {
 		return;
 	}
 	PathResolvedRNA orig_anim_rna;
-	if (KER_animsys_rna_path_resolve(&ptr_orig, path, index, &orig_anim_rna)) {
-		KER_anim_write_to_rna_path(&orig_anim_rna, value, false);
+	if (fcurve) {
+		if (!KER_animsys_rna_curve_resolve(&ptr_orig, fcurve, &orig_anim_rna)) {
+			return;
+		}
+		orig_anim_rna.index = index;
 	}
+	else {
+		if (!KER_animsys_rna_path_resolve(&ptr_orig, path, index, &orig_anim_rna)) {
+			return;
+		}
+	}
+
+	KER_anim_write_to_rna_path(&orig_anim_rna, value, false);
+}
+
+ROSE_STATIC void animsys_write_orig_anim_rna(PointerRNA *pointer, NlaEvalChannel *nec, int index, float value) {
+	animsys_write_orig_anim_rna_ex(pointer, nec->fcurve, nec->rna_path, index, value);
 }
 
 /** \} */
@@ -616,7 +630,7 @@ ROSE_STATIC char nla_eval_chan_detect_mix_mode(NlaEvalChannelKey *key, int lengt
 }
 
 /* Verify that an appropriate NlaEvalChannel for this property exists. */
-ROSE_STATIC NlaEvalChannel *nla_eval_chan_verify_key(NlaEvalData *nlaeval, const char *path, NlaEvalChannelKey *key) {
+ROSE_STATIC NlaEvalChannel *nla_eval_chan_verify_key(NlaEvalData *nlaeval, FCurve *fcurve, NlaEvalChannelKey *key) {
 	return nlaeval->key_hash->lookup_or_add_cb(*key, [&]() {
 		/* Create the channel. */
 		bool is_array = RNA_property_array_check(key->property);
@@ -625,7 +639,11 @@ ROSE_STATIC NlaEvalChannel *nla_eval_chan_verify_key(NlaEvalData *nlaeval, const
 		NlaEvalChannel *nec = static_cast<NlaEvalChannel *>(MEM_callocN(sizeof(NlaEvalChannel) + sizeof(float) * length, "NlaEvalChannel"));
 
 		/* Initialize the channel. */
-		nec->rna_path = path;
+		nec->rna_path = fcurve->path;
+		/** Only bother when static compilation is enabled, otherwise we waste time later on...! */
+		if ((fcurve->flag & FCURVE_DO_STATIC_COMPILATION) != 0) {
+			nec->fcurve = fcurve;
+		}
 		new (&nec->key) NlaEvalChannelKey(*key);
 
 		nec->owner = nlaeval;
@@ -658,6 +676,7 @@ ROSE_STATIC NlaEvalChannel *nla_eval_chan_verify(PointerRNA *pointer, NlaEvalDat
 
 	/* Lookup the path in the path based hash. */
 	NlaEvalChannel **p_path_nec;
+
 	bool found_path = LIB_ghash_ensure_p(nlaeval->path_hash, (void *)fcurve->path, (void ***)&p_path_nec);
 
 	if (found_path) {
@@ -677,9 +696,10 @@ ROSE_STATIC NlaEvalChannel *nla_eval_chan_verify(PointerRNA *pointer, NlaEvalDat
 	key.ptr = resolved.ptr;
 	key.property = resolved.property;
 
-	NlaEvalChannel *nec = nla_eval_chan_verify_key(nlaeval, fcurve->path, &key);
+	NlaEvalChannel *nec = nla_eval_chan_verify_key(nlaeval, fcurve, &key);
 
 	if (nec->rna_path == NULL) {
+		nec->fcurve = fcurve;
 		nec->rna_path = fcurve->path;
 	}
 
@@ -1150,7 +1170,7 @@ void nla_data_flush_channels(PointerRNA *pointer, NlaEvalData *channels, NlaEval
 				}
 				KER_anim_write_to_rna_path(&rna, value, false);
 				if (flush_to_original) {
-					animsys_write_orig_anim_rna(pointer, nec->rna_path, rna.index, value);
+					animsys_write_orig_anim_rna(pointer, nec, rna.index, value);
 				}
 			}
 		}
@@ -1405,7 +1425,7 @@ void KER_anim_evaluate_fcurves_ex(PointerRNA *pointer, FCurve **fcurves, int tot
 
 				KER_anim_write_to_rna_path(&resolved, curval, false);
 				if (flush_to_original) {
-					animsys_write_orig_anim_rna(pointer, fcurve->path, fcurve->index, curval);
+					animsys_write_orig_anim_rna_ex(pointer, fcurve, fcurve->path, fcurve->index, curval);
 				}
 			}
 

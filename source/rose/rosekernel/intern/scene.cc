@@ -53,7 +53,71 @@ void KER_scene_base_flag_to_objects(ViewLayer *view_layer) {
 /** \name Scene Render Data
  * \{ */
 
-void KER_scene_time_step(struct Scene *scene, float dt) {
+void KER_scene_graph_update_for_newframe_ex(Depsgraph *depsgraph, const bool clear_recalc) {
+	Scene *scene = DEG_get_input_scene(depsgraph);
+	Main *main = DEG_get_main(depsgraph);
+	bool used_multiple_passes = false;
+
+	for (int pass = 0; pass < 2; pass++) {
+		/* Update animated image textures for particles, modifiers, gpu, etc,
+		 * call this at the start so modifiers with textures don't lag 1 frame.
+		 */
+		// KER_image_editors_update_frame(main, scene->r.cframe);
+		DEG_graph_relations_update(depsgraph);
+		/* Update all objects: drivers, matrices, etc. flags set
+		 * by depsgraph or manual, no layer check here, gets correct flushed.
+		 *
+		 * NOTE: Only update for new frame on first iteration. Second iteration is for ensuring user
+		 * edits from callback are properly taken into account. Doing a time update on those would
+		 * lose any possible unkeyed changes made by the handler. */
+		if (pass == 0) {
+			const float frame = KER_scene_frame_get(scene);
+			DEG_evaluate_on_framechange(depsgraph);
+		}
+		else {
+			DEG_evaluate_on_refresh(depsgraph);
+		}
+		/* Update sound system animation. */
+		// KER_scene_update_sound(depsgraph, main);
+
+		/* Notify editors and python about recalc. */
+		if (pass == 0) {
+			/* NOTE: Similar to this case in scene_graph_update_tagged(). Need to ensure that
+			 * DEG_editors_update() doesn't access freed memory of possibly removed ID. */
+			DEG_graph_relations_update(depsgraph);
+		}
+
+		/* If user callback did not tag anything for update we can skip second iteration.
+		 * Otherwise we update scene once again, but without running callbacks to bring
+		 * scene to a fully evaluated state with user modifications taken into account. */
+		if (DEG_is_fully_evaluated(depsgraph)) {
+			break;
+		}
+
+		/* Clear recalc flags for second pass, but back them up for editors update. */
+		const bool backup = true;
+		DEG_ids_clear_recalc(depsgraph, backup);
+		used_multiple_passes = true;
+	}
+
+	/* Inform editors about changes, using recalc flags from both passes. */
+	if (used_multiple_passes) {
+		DEG_ids_restore_recalc(depsgraph);
+	}
+
+	/* Clear recalc flags, can be skipped for example renderers that will read these
+	 * and clear the flags later. */
+	if (clear_recalc) {
+		const bool backup = false;
+		DEG_ids_clear_recalc(depsgraph, backup);
+	}
+}
+
+void KER_scene_graph_update_for_newframe(Depsgraph *depsgraph) {
+	KER_scene_graph_update_for_newframe_ex(depsgraph, true);
+}
+
+void KER_scene_time_step(Scene *scene, float dt) {
 	RenderData *r = &scene->r;
 
 	r->subframe += dt * r->fps;

@@ -119,6 +119,18 @@ const char *LIB_path_slash_find(const char *path);
  */
 const char *LIB_path_slash_rfind(const char *path);
 
+/**
+ * Appends a slash to path if there isn't one there already.
+ * \param path_len: The length of `path`.
+ * \return the new length of the path.
+ */
+size_t LIB_path_slash_ensure_ex(char *path, size_t path_maxncpy, const size_t path_len);
+/**
+ * Appends a slash to path if there isn't one there already.
+ * \return the new length of the path.
+ */
+size_t LIB_path_slash_ensure(char *path, size_t path_maxncpy);
+
 /** \} */
 
 /* -------------------------------------------------------------------- */

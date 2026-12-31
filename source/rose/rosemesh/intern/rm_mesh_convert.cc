@@ -187,7 +187,9 @@ void RM_mesh_rm_to_me(Main *main, RMesh *rm, Mesh *me, const struct RMeshToMeshP
 	assert_rmesh_has_no_mesh_only_attributes(rm);
 	{
 		CustomData_MeshMasks mask = CD_MASK_MESH;
-		CustomData_MeshMasks_update(&mask, &params->cd_mask_extra);
+		if (params) {
+			CustomData_MeshMasks_update(&mask, &params->cd_mask_extra);
+		}
 		CustomData_copy(&rm->vdata, &me->vdata, mask.vmask, me->totvert);
 		CustomData_copy(&rm->edata, &me->edata, mask.emask, me->totedge);
 		CustomData_copy(&rm->ldata, &me->ldata, mask.lmask, me->totloop);

@@ -70,6 +70,9 @@ struct PropertyRNA *RNA_def_string_dir_path(void *container, const char *identif
 struct PropertyRNA *RNA_def_string_file_name(void *container, const char *identifier, const char *default_value, int maxlen, const char *ui_name, const char *ui_description);
 struct PropertyRNA *RNA_def_collection_runtime(void *container, const char *identifier, struct StructRNA *type, const char *ui_name, const char *ui_description);
 
+void RNA_enum_item_add(struct EnumPropertyItem **items, int *totitem, const struct EnumPropertyItem *item);
+void RNA_enum_item_end(struct EnumPropertyItem **items, int *totitem);
+
 void RNA_def_property_ui_text(struct PropertyRNA *prop, const char *name, const char *description);
 void RNA_def_property_ui_range(struct PropertyRNA *prop, double vmin, double vmax, double step, int precision);
 void RNA_def_property_range(struct PropertyRNA *prop, double vmin, double vmax);
@@ -215,6 +218,11 @@ char *rna_NlaStrip_path(const struct PointerRNA *ptr);
 int rna_Area_type_get(struct PointerRNA *ptr);
 void rna_Area_type_set(struct PointerRNA *ptr, int value);
 void rna_Area_type_update(struct rContext *C, struct PointerRNA *ptr);
+
+int rna_Area_ui_type_get(struct PointerRNA *ptr);
+void rna_Area_ui_type_set(struct PointerRNA *ptr, int value);
+void rna_Area_ui_type_update(struct rContext *C, struct PointerRNA *ptr);
+const struct EnumPropertyItem *rna_Area_ui_type_itemf(struct rContext *C, struct PointerRNA *ptr, struct PropertyRNA *property, bool *r_free);
 
 /** \} */
 

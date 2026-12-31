@@ -142,9 +142,7 @@ ROSE_INLINE SpaceLink *view3d_duplicate(SpaceLink *sl) {
 /** \name View3D Header Region Methods
  * \{ */
 
-ROSE_INLINE void view3d_header_region_draw(rContext *C, ARegion *region) {
-	ED_region_header_draw(C, region);
-
+ROSE_INLINE void view3d_header_region_layout(rContext *C, ARegion *region) {
 	uiBlock *block;
 	if ((block = UI_block_begin(C, region, "VIEW3D_HT_header", UI_EMBOSS_EMBOSS))) {
 		uiLayout *layout = UI_block_layout(block, UI_LAYOUT_HORIZONTAL, ITEM_LAYOUT_COL, 0, 0, region->sizex, 0);
@@ -247,7 +245,8 @@ void ED_spacetype_view3d() {
 		ARegionType *art = MEM_callocN(sizeof(ARegionType), "View3D::ARegionType::Header");
 		LIB_addtail(&st->regiontypes, art);
 		art->regionid = RGN_TYPE_HEADER;
-		art->draw = view3d_header_region_draw;
+		art->layout = view3d_header_region_layout;
+		art->draw = ED_region_header_draw;
 		art->init = ED_region_header_init;
 		art->exit = ED_region_header_exit;
 		art->keymapflag = ED_KEYMAP_UI;

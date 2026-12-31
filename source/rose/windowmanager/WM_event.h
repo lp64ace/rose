@@ -191,6 +191,13 @@ enum {
 
 	WINDEACTIVATE = 0x0104, /* Window is deactivated, focus lost, (260). */
 	WINQUIT = 0x0105,
+	/* Timer: 0x011x. */
+	TIMER = 0x0110,			/* Timer event, passed on to all queues (272). */
+	TIMER0 = 0x0111,		/* Timer event, slot for internal use (273). */
+	TIMER1 = 0x0112,		/* Timer event, slot for internal use (274). */
+	TIMER2 = 0x0113,		/* Timer event, slot for internal use (275). */
+	/* Timer max (287). */
+#define _TIMER_MAX 0x011F
 
 	/* Actionzones, tweak, gestures: 0x500x, 0x501x */
 	/* Keep in sync with IS_EVENT_ACTIONZONE(...). */
@@ -208,6 +215,9 @@ enum {
 };
 
 /* clang-format off */
+
+/** Test whether the event is timer event. */
+#define ISTIMER(event_type) ((event_type) >= TIMER && (event_type) <= _TIMER_MAX)
 
 /** Test whether the event is a key on the keyboard (including modifier keys). */
 #define ISKEYBOARD(event_type) ((_EVT_KEYBOARD_MIN <= (event_type) && (event_type) <= _EVT_KEYBOARD_MAX) || (EVT_F1KEY <= (event_type) && (event_type) <= EVT_F24KEY))
@@ -251,6 +261,7 @@ enum {
 /** \name Exposed Methods
  * \{ */
 
+void wm_window_timers_delete_removed(struct WindowManager *wm);
 void wm_event_free_all(struct wmWindow *window);
 
 void wm_event_add_tiny_window_activate(struct WindowManager *wm, struct wmWindow *window, bool activate);

@@ -138,6 +138,16 @@ ROSE_INLINE void file_header_region_draw(const rContext *C, ARegion *region) {
 }
 
 ROSE_INLINE void file_header_region_layout(const rContext *C, ARegion *region) {
+	SpaceFile *sfile = (SpaceFile *)CTX_wm_space_data(C);
+
+	uiBlock *block;
+	if ((block = UI_block_begin(C, region, "FILEBROWSER_HT_header", UI_EMBOSS_EMBOSS))) {
+		uiLayout *layout = UI_block_layout(block, UI_LAYOUT_HORIZONTAL, ITEM_LAYOUT_COL, 0, 0, region->sizex, 0);
+		if (sfile->op == NULL) {
+			template_header(layout, C);
+		}
+		UI_block_end(C, block);
+	}
 }
 
 /** \} */

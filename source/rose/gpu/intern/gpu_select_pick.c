@@ -67,7 +67,7 @@ ROSE_INLINE bool depth_is_filled(const depth_t *prev, const depth_t *curr) {
 
 /** Store result of #GPU_framebuffer_read_depth. */
 typedef struct DepthBufCache {
-	struct DepthBufCache *next, *prev;
+	struct DepthBufCache *prev, *next;
 	unsigned int id;
 	depth_t buf[0];
 } DepthBufCache;

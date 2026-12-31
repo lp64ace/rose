@@ -5,6 +5,10 @@
 #include "DNA_vector_types.h"
 #include "DNA_windowmanager_types.h"
 
+#include "DEG_depsgraph.h"
+#include "DEG_depsgraph_build.h"
+#include "DEG_depsgraph_query.h"
+
 #include "ED_screen.h"
 
 #include "LIB_assert.h"
@@ -13,10 +17,12 @@
 #include "LIB_utildefines.h"
 
 #include "KER_context.h"
+#include "KER_main.h"
 #include "KER_scene.h"
 #include "KER_screen.h"
 #include "KER_layer.h"
 
+#include "WM_api.h"
 #include "WM_window.h"
 
 #include "screen_intern.h"
@@ -579,6 +585,75 @@ void ED_screen_scene_change(rContext *C, wmWindow *window, Scene *scene) {
 	}
 
 	WM_window_ensure_active_view_layer(window);
+}
+
+/** \} */
+
+/* -------------------------------------------------------------------- */
+/** \name Scene Animation
+ * \{ */
+
+void ED_screen_animation_timer(rContext *C, int redraws, int sync, int enable) {
+	Screen *screen = CTX_wm_screen(C);
+	WindowManager *wm = CTX_wm_manager(C);
+	wmWindow *win = CTX_wm_window(C);
+	Scene *scene = CTX_data_scene(C);
+	Screen *stopscreen = ED_screen_animation_playing(wm);
+
+	if (stopscreen) {
+		WM_event_timer_remove(wm, win, stopscreen->animtimer);
+		stopscreen->animtimer = NULL;
+	}
+
+	if (enable) {
+		ScreenAnimData *sad = MEM_callocN(sizeof(ScreenAnimData), "ScreenAnimData");
+
+		screen->animtimer = WM_event_timer_add(wm, win, TIMER0, 0.0);
+
+		sad->region = CTX_wm_region(C);
+		if (scene->r.sframe > scene->r.cframe) {
+			sad->frame_start = scene->r.cframe;
+			scene->r.cframe = scene->r.sframe;
+		}
+		else {
+			sad->frame_start = scene->r.cframe;
+		}
+		sad->redraws = redraws;
+		sad->flag |= (enable < 0) ? ANIMPLAY_FLAG_REVERSE : 0;
+		sad->flag |= (sync == 0) ? ANIMPLAY_FLAG_NO_SYNC : (sync == 1) ? ANIMPLAY_FLAG_SYNC : 0;
+
+		ScrArea *area = CTX_wm_area(C);
+
+		char spacetype = -1;
+
+		if (area) {
+			spacetype = area->spacetype;
+		}
+
+		// sad->from_anim_edit = (ELEM(spacetype, SPACE_GRAPH, SPACE_ACTION, SPACE_NLA));
+
+		screen->animtimer->customdata = sad;
+	}
+
+	/* Seek audio to ensure playback in preview range with AV sync. */
+	DEG_id_tag_update(&scene->id, ID_RECALC_FRAME_CHANGE);
+}
+
+void ED_screen_animation_timer_update(Screen *screen, int redraws) {
+	if (screen && screen->animtimer) {
+		wmTimer *wt = screen->animtimer;
+		ScreenAnimData *sad = wt->customdata;
+
+		sad->redraws = redraws;
+		sad->region = NULL;
+	}
+}
+
+void ED_update_for_newframe(Main *main, Depsgraph *depsgraph) {
+	Scene *scene = DEG_get_input_scene(depsgraph);
+
+	/* this function applies the changes too */
+	KER_scene_graph_update_for_newframe(depsgraph);
 }
 
 /** \} */

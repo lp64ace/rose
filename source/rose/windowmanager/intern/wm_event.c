@@ -159,8 +159,13 @@ ROSE_INLINE void wm_region_mouse_co(rContext *C, wmEvent *event) {
 	}
 }
 
+/**
+ * Since wmTimer events contain their own customdata they are handled by the correct user each time.
+ * modal handlers should not consume other's timer events!
+ */
 ROSE_INLINE bool wm_event_always_pass(const wmEvent *evt) {
-	return ELEM(evt->type, WINDEACTIVATE);
+	/* Some events we always pass on, to ensure proper communication. */
+	return ISTIMER(evt->type) || ELEM(evt->type, WINDEACTIVATE);
 }
 
 ROSE_INLINE bool wm_event_inside_rect(const wmEvent *evt, const rcti *rect) {
@@ -619,6 +624,17 @@ ROSE_INLINE eHandlerActionFlag wm_handler_operator_call(rContext *C, ListBase *h
 					handler->op = NULL;
 				}
 
+				/* Putting back screen context, `reval` can pass through after modal failures! */
+				if ((retval & OPERATOR_PASS_THROUGH) || wm_event_always_pass(event)) {
+					CTX_wm_area_set(C, area);
+					CTX_wm_region_set(C, region);
+				}
+				else {
+					/* This special cases is for areas and regions that get removed. */
+					CTX_wm_area_set(C, NULL);
+					CTX_wm_region_set(C, NULL);
+				}
+
 				/* Remove modal handler, operator itself should have been canceled and freed. */
 				if (retval & (OPERATOR_CANCELLED | OPERATOR_FINISHED)) {
 					LIB_remlink(handlers, handler);
@@ -892,6 +908,9 @@ ROSE_INLINE eHandlerActionFlag wm_handlers_do_intern(rContext *C, wmEvent *event
 			/* Pass. */
 		}
 		else if (handler_base->poll == NULL || handler_base->poll(CTX_wm_region(C), event)) {
+			/* In advance to avoid access to freed event on window close. */
+			const bool always_pass = wm_event_always_pass(event);
+
 			if (handler_base->flag & WM_HANDLER_BLOCKING) {
 				action |= WM_HANDLER_BREAK;
 			}
@@ -931,6 +950,15 @@ ROSE_INLINE eHandlerActionFlag wm_handlers_do_intern(rContext *C, wmEvent *event
 			}
 			else {
 				ROSE_assert_unreachable();
+			}
+
+			if (action & WM_HANDLER_BREAK) {
+				if (always_pass) {
+					action &= ~WM_HANDLER_BREAK;
+				}
+				else {
+					break;
+				}
 			}
 		}
 
@@ -1377,6 +1405,83 @@ void WM_event_fileselect_event(WindowManager *wm, void *ophandle, int eventval) 
 
 		WM_event_add(win, &event);
 	}
+}
+
+/** \} */
+
+/* -------------------------------------------------------------------- */
+/** \name Timer Event Translate
+ * \{ */
+
+bool WM_window_timers_process(rContext *C, int *r_sleep_us) {
+	Main *main = CTX_data_main(C);
+	WindowManager *wm = CTX_wm_manager(C);
+	const double time = WM_time(C);
+	bool has_event = false;
+
+	const int sleep = (r_sleep_us) ? *r_sleep_us : 5;
+	/* The nearest time an active timer is scheduled to run. */
+	double ntime_min = DBL_MAX;
+
+	/* Mutable in case the timer gets removed. */
+	LISTBASE_FOREACH_MUTABLE(wmTimer *, wt, &wm->runtime->timers) {
+		if (wt->flag & WM_TIMER_TAGGED_FOR_REMOVAL) {
+			continue;
+		}
+		if (wt->sleep) {
+			continue;
+		}
+
+		if (wt->time_next >= time) {
+			if ((has_event == false) && (sleep != 0)) {
+				ntime_min = ROSE_MIN(wt->time_next, ntime_min);
+			}
+			continue;
+		}
+
+		wt->time_delta = time - wt->time_last;
+		wt->time_duration += wt->time_delta;
+		wt->time_last = time;
+
+		wt->time_next = wt->time_start;
+		if (wt->time_step != 0.0) {
+			wt->time_next += wt->time_step * ceil(wt->time_duration / wt->time_step);
+		}
+
+		wmWindow *window = wt->window;
+		if (window) {
+			wmEvent event;
+			memcpy(&event, &window->event_state, sizeof(wmEvent));
+
+			event.type = wt->event_type;
+			event.value = KM_NOTHING;
+			event.modifier = EVENT_NONE;
+			event.flag = 0;
+			event.customdata = wt;
+			WM_event_add(window, &event);
+
+			has_event = true;
+		}
+	}
+
+	if ((has_event == false) && (sleep != 0) && (ntime_min != DBL_MAX)) {
+		/* Clamp the sleep time so next execution runs earlier (if necessary).
+		 * Use `ceil` so the timer is guarantee to be ready to run (not always the case with rounding).
+		 * Even though using `floor` or `round` is more responsive,
+		 * it causes CPU intensive loops that may run until the timer is reached, see: #111579. */
+		const double microseconds = 1000000.0;
+		const double sleep_sec = sleep / microseconds;
+		const double sleep_sec_next = ntime_min - time;
+
+		if (sleep_sec_next < sleep_sec) {
+			*r_sleep_us = ceil(sleep_sec_next * microseconds);
+		}
+	}
+
+	/* Effectively delete all timers marked for removal. */
+	wm_window_timers_delete_removed(wm);
+
+	return has_event;
 }
 
 /** \} */

@@ -21,6 +21,7 @@ namespace rose::depsgraph {
 Depsgraph::Depsgraph(Main *main, Scene *scene, ViewLayer *view_layer) : time_source(nullptr), need_update(true), need_visibility_update(true), need_visibility_time_update(false), main(main), scene(scene), view_layer(view_layer), ctime(0.0), scene_cow(nullptr), is_active(false), is_evaluating(false) {
 	LIB_spin_init(&lock);
 	memset(id_type_updated, 0, sizeof(id_type_updated));
+	memset(id_type_updated_backup, 0, sizeof(id_type_updated_backup));
 	memset(id_type_exist, 0, sizeof(id_type_exist));
 
 	this->ctime = KER_scene_frame_get(scene);

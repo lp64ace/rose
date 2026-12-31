@@ -390,7 +390,7 @@ ROSE_INLINE wmOperatorStatus viewzoom_invoke(rContext *C, wmOperator *op, const 
 }
 
 ROSE_INLINE wmOperatorStatus viewzoom_exec(rContext *C, wmOperator *op) {
-	return OPERATOR_RUNNING_MODAL;
+	return OPERATOR_FINISHED;
 }
 
 void VIEW3D_OT_zoom(wmOperatorType *ot) {

@@ -254,6 +254,13 @@ ROSE_INLINE void wm_init_scene(rContext *C, Main *main, struct wmWindow *window)
 	Scene *scene = KER_scene_new(main, "Scene");
 
 	ED_screen_scene_change(C, window, scene);
+
+	return;
+
+	RoseFileData *rfd = KER_rosefile_read("C:\\Users\\Jim\\Documents\\default15.rose", 0);
+	if (rfd) {
+		KER_rosefile_read_setup(C, rfd);
+	}
 }
 
 void WM_keyconfig_init(rContext *C) {
@@ -329,18 +336,21 @@ void WM_main(rContext *C) {
 
 	wm_event_do_refresh_wm_and_depsgraph(C);
 
+	const int sleep = 1;
 	while (true) {
 		bool poll = false;
 		if ((poll = (wm->handle && GTK_window_manager_has_events(wm->handle)))) {
 			/** Handle all pending operating system events. */
 			GTK_window_manager_poll(wm->handle);
 		}
+		poll |= WM_window_timers_process(C, &sleep);
+
 		WM_do_handlers(C);
 		WM_do_notifiers(C);
 		WM_do_draw(C);
 
 		if (!poll && /* is not in rendering - we do not throttle render loop */ 0) {
-			GTK_sleep(1);
+			GTK_sleep(sleep);
 		}
 	}
 }
@@ -399,10 +409,62 @@ void WM_clipboard_text_set(rContext *C, const char *buf, bool selection) {
 /** \name Clipboard
  * \{ */
 
-float WM_time(rContext *C) {
+double wm_time(WindowManager *wm) {
+	return GTK_elapsed_time(wm->handle);
+}
+
+double WM_time(rContext *C) {
 	WindowManager *wm = CTX_wm_manager(C);
 
-	return GTK_elapsed_time(wm->handle);
+	return wm_time(wm);
+}
+
+wmTimer *WM_event_timer_add(WindowManager *wm, wmWindow *window, int event_type, double time_step) {
+	ROSE_assert(ISTIMER(event_type));
+
+	wmTimer *wt = (wmTimer *)MEM_callocN(sizeof(wmTimer), "wmTimer");
+	ROSE_assert(time_step >= 0.0);
+
+	wt->event_type = event_type;
+	wt->time_last = wm_time(wm);
+	wt->time_next = wt->time_last + time_step;
+	wt->time_start = wt->time_last;
+	wt->time_step = time_step;
+	wt->window = window;
+
+	LIB_addtail(&wm->runtime->timers, wt);
+
+	return wt;
+}
+
+void WM_event_timer_free_data(wmTimer *timer) {
+	if (timer->customdata != NULL && (timer->flag & WM_TIMER_NO_FREE_CUSTOM_DATA) == 0) {
+		MEM_freeN(timer->customdata);
+		timer->customdata = NULL;
+	}
+}
+
+void WM_event_timer_remove(WindowManager *wm, wmWindow *win, wmTimer *timer) {
+	/* Extra security check. */
+	if (!LIB_haslink(&wm->runtime->timers, timer)) {
+		return;
+	}
+
+	timer->flag |= WM_TIMER_TAGGED_FOR_REMOVAL;
+
+	/* There might be events in queue with this timer as customdata. */
+	LISTBASE_FOREACH(wmWindow *, win, &wm->windows) {
+		LISTBASE_FOREACH(wmEvent *, evt, &win->event_queue) {
+			if (evt->customdata == timer) {
+				evt->customdata = NULL;
+				evt->type = EVENT_NONE; /* Timer users customdata, don't want `nullptr == nullptr`. */
+			}
+		}
+	}
+
+	/* Immediately free `customdata` if requested, so that invalid usages of that data after
+	 * calling `WM_event_timer_remove` can be easily spotted (through ASAN errors e.g.). */
+	WM_event_timer_free_data(timer);
 }
 
 /** \} */

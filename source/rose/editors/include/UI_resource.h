@@ -9,7 +9,7 @@ extern "C" {
 #define DEF_ICON(name) ICON_##name,
 #define DEF_ICON_VECTOR(name) ICON_##name,
 #define DEF_ICON_COLOR(name) ICON_##name,
-#define DEF_ICON_BLANK(name) ICON_BLANK_##name,
+#define DEF_ICON_BLANK(name) ICON_BLANK##name,
 
 enum {
 #include "UI_icons.h"

@@ -11,10 +11,25 @@
 
 const EnumPropertyItem rna_enum_space_type_items[] = {
 	{.value = SPACE_EMPTY, .identifier = "EMPTY", .icon = ICON_NONE, .name = "Empty", .description = ""},
+
+	/* General. */
+	RNA_ENUM_ITEM_HEADING("General", NULL),
 	{.value = SPACE_VIEW3D, .identifier = "VIEW3D", .icon = ICON_VIEW3D, .name = "3D Viewport", .description = "Manipulate objects in a 3D environment"},
+
+	/* Animation. */
+	RNA_ENUM_ITEM_HEADING("Animation", NULL),
+	{.value = SPACE_ACTION, .identifier = "TIMELINE", .icon = ICON_TIME, .name = "Timeline", .description = "Timeline and playback controls (NOTE: Switch to 'Timeline' mode)"},
+	
+	/* Scripting. */
+	RNA_ENUM_ITEM_HEADING("Scripting", NULL),
+	// {.value = SPACE_INFO, .identifier = "INFO", .icon = ICON_INFO, .name = "Info", .description = "Log of operations, warnings and error messages"},
 	{.value = SPACE_TOPBAR, .identifier = "TOPBAR", .icon = ICON_NONE, .name = "Top Bar", .description = "Global bar at the top of the screen for global per-window settings"},
 	{.value = SPACE_STATUSBAR, .identifier = "STATUSBAR", .icon = ICON_NONE, .name = "Status Bar", .description = "Global bar at the bottom of the screen for general status information"},
-	{.value = SPACE_FILE, .identifier = "FILE_BROWSER", .icon = ICON_NONE, .name = "File Browser", .description = "Browse for files"},
+	
+	/* Data. */
+	RNA_ENUM_ITEM_HEADING("Data", NULL),
+	{.value = SPACE_FILE, .identifier = "FILE_BROWSER", .icon = ICON_FILE_FOLDER, .name = "File Browser", .description = "Browse for files"},
+
 	{.value = 0, .identifier = NULL, .icon = 0, .name = NULL, .description = NULL},
 };
 

@@ -11,6 +11,7 @@
 #include "io_ops.h"
 
 void ED_spacetypes_init() {
+	ED_spacetype_action();
 	ED_spacetype_file();
 	ED_spacetype_statusbar();
 	ED_spacetype_topbar();

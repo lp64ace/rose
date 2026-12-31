@@ -156,15 +156,17 @@ ROSE_INLINE const BoundBox *workbench_shadow_object_shadow_box_get(DRWWorkbenchV
 
 		/* From object space to shadow space */
 		const BoundBox *box = KER_object_boundbox_get(object);
-		for (size_t i = 0; i < 8; i++) {
-			/**
-			 * This does not take into consideration the armature deformation that 
-			 * takes place on the GPU!
-			 */
+		if (box) {
+			for (size_t i = 0; i < 8; i++) {
+				/**
+				 * This does not take into consideration the armature deformation that
+				 * takes place on the GPU!
+				 */
 
-			float corner[3];
-			mul_v3_m4v3(corner, mat, box->vec[i]);
-			minmax_v3v3_v3(add->shadow_min, add->shadow_max, corner);
+				float corner[3];
+				mul_v3_m4v3(corner, mat, box->vec[i]);
+				minmax_v3v3_v3(add->shadow_min, add->shadow_max, corner);
+			}
 		}
 		add->shadow_depth = add->shadow_max[2] - add->shadow_min[2];
 		/* Extend towards infinity. */

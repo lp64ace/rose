@@ -204,7 +204,8 @@ ROSE_STATIC void overlay_armature_draw(DRWArmatureContext *context) {
 
 	int select_index = -1;
 
-	if (DRW_state_is_select()) {
+	const bool is_select = DRW_state_is_select();
+	if (is_select) {
 		const Object *object = DEG_get_original_object(context->object);
 		select_index = object->runtime.select_id;
 	}
@@ -222,11 +223,15 @@ ROSE_STATIC void overlay_armature_draw(DRWArmatureContext *context) {
 	LISTBASE_FOREACH(PoseChannel *, posechannel, &object->pose->channelbase) {
 		Bone *bone = posechannel->bone;
 
+		const int index = is_select ? select_index : -1;
+
 		if ((bone->flag & BONE_HIDDEN) != 0) {
 			continue;
 		}
 
 		draw_bone_update_disp_matrix_default(posechannel);
-		draw_bone_octahedral(context, posechannel, armature, select_index);
+		draw_bone_octahedral(context, posechannel, armature, index);
+
+		select_index += 0x10000;
 	}
 }

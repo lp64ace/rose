@@ -343,6 +343,14 @@ ROSE_INLINE void ui_apply_but_BUT(rContext *C, uiBut *but, uiHandleButtonData *d
 	data->applied = true;
 }
 
+static void ui_apply_but_BUTM(rContext *C, uiBut *but, uiHandleButtonData *data) {
+	ui_but_value_set(but, but->hardmin);
+	ui_apply_but_func(C, but);
+
+	data->retval = but->retval;
+	data->applied = true;
+}
+
 ROSE_INLINE void ui_apply_but_BLOCK(rContext *C, uiBut *but, uiHandleButtonData *data) {
 	if (but->type == UI_BTYPE_MENU) {
 		ui_but_value_set(but, data->value);
@@ -424,6 +432,9 @@ ROSE_STATIC void ui_apply_but(rContext *C, uiBlock *block, uiBut *but, uiHandleB
 		case UI_BTYPE_MENU:
 		case UI_BTYPE_PULLDOWN: {
 			ui_apply_but_BLOCK(C, but, data);
+		} break;
+		case UI_BTYPE_BUT_MENU: {
+			ui_apply_but_BUTM(C, but, data);
 		} break;
 		case UI_BTYPE_TEXT: {
 			ui_apply_but_TEXT(C, but, data);
@@ -1778,7 +1789,7 @@ ROSE_STATIC void button_activate_init(rContext *C, ARegion *region, uiBut *but, 
 			uiBut *subbut;
 
 			if (subblock) {
-				subbut = static_cast<uiBut *>(subblock->buttons.first);
+				subbut = ui_but_next_editable(static_cast<uiBut *>(subblock->buttons.first));
 
 				if (subbut) {
 					ui_handle_button_activate(C, subar, subbut, BUTTON_ACTIVATE);
@@ -2742,7 +2753,7 @@ ROSE_STATIC int ui_handle_menu_event(rContext *C, const wmEvent *event, uiPopupB
 								but = ui_but_prev_editable((uiBut *)block->buttons.last);
 							}
 							else {
-								but = ui_but_next_editable((uiBut *) block->buttons.first);
+								but = ui_but_next_editable((uiBut *)block->buttons.first);
 							}
 						}
 
