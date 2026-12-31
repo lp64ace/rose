@@ -28,6 +28,7 @@ set(SVG_FILENAMES_NOEXT
 	quit
 	rose
 	settings
+	time
 	view3d
 )
 
