@@ -1184,7 +1184,55 @@ void WM_do_notifiers(rContext *C) {
 		return;
 	}
 
-	// TODO; notifiers
+	/* The notifiers are sent without context, to keep it clean. */
+	const wmNotifier *note;
+	while (note = (const wmNotifier *)LIB_pophead(&wm->notifier_queue)) {
+		LISTBASE_FOREACH(wmWindow *, window, &wm->windows) {
+			Scene *scene = WM_window_get_active_scene(window);
+			Screen *screen = WM_window_get_active_screen(window);
+
+			CTX_wm_window_set(C, window);
+			CTX_wm_screen_set(C, screen);
+			LISTBASE_FOREACH(ARegion *, region, &screen->regionbase) {
+				CTX_wm_region_set(C, region);
+				wmRegionListenerParams region_params;
+				region_params.window = window;
+				region_params.area = NULL;
+				region_params.region = region;
+				region_params.scene = scene;
+				region_params.notifier = note;
+				ED_region_do_listen(&region_params);
+				CTX_wm_region_set(C, NULL);
+			}
+
+			ED_screen_areas_iter(window, screen, area) {
+				CTX_wm_area_set(C, area);
+				wmSpaceTypeListenerParams area_params;
+				area_params.window = window;
+				area_params.area = area;
+				area_params.notifier = note;
+				area_params.scene = scene;
+				ED_area_do_listen(&area_params);
+				LISTBASE_FOREACH(ARegion *, region, &area->regionbase) {
+					CTX_wm_region_set(C, region);
+					wmRegionListenerParams region_params;
+					region_params.window = window;
+					region_params.area = area;
+					region_params.region = region;
+					region_params.scene = scene;
+					region_params.notifier = note;
+					ED_region_do_listen(&region_params);
+					CTX_wm_region_set(C, NULL);
+				}
+				CTX_wm_area_set(C, NULL);
+			}
+
+			CTX_wm_screen_set(C, NULL);
+			CTX_wm_window_set(C, NULL);
+		}
+
+		MEM_freeN(note);
+	}
 
 	wm_event_do_refresh_wm_and_depsgraph(C);
 }
@@ -1197,6 +1245,54 @@ void WM_window_post_quit_event(wmWindow *window) {
 	evt.value = KM_NOTHING;
 
 	wm_event_add(window, &evt);
+}
+
+/** \} */
+
+/* -------------------------------------------------------------------- */
+/** \name Notifier
+ * \{ */
+
+static void wm_event_add_notifier_intern(WindowManager *wm, const wmWindow *win, uint type, void *reference) {
+	ROSE_assert(wm != NULL);
+
+	wmNotifier note_test = {
+		.window = NULL,
+		.category = 0,
+		.subtype = 0,
+		.reference = NULL,
+	};
+
+	note_test.window = win;
+
+	note_test.category = type & NOTE_CATEGORY;
+	note_test.data = type & NOTE_DATA;
+	note_test.subtype = type & NOTE_SUBTYPE;
+	note_test.action = type & NOTE_ACTION;
+	note_test.reference = reference;
+
+	/* TODO; Don't allow duplicate wmNotifier of the same type. */
+	wmNotifier *note = MEM_mallocN(sizeof(wmNotifier), __func__);
+	memcpy(note, &note_test, sizeof(wmNotifier));
+	LIB_addtail(&wm->notifier_queue, note);
+}
+
+void WM_event_add_notifier_ex(WindowManager *wm, const wmWindow *win, unsigned int type, void *reference) {
+	if (wm == NULL) {
+		/* There may be some cases where e.g. `G_MAIN` is not actually the real current main, but some
+		 * other temporary one (e.g. during liboverride processing over linked data), leading to null
+		 * window manager.
+		 *
+		 * This is fairly bad and weak, but unfortunately RNA does not have any way to operate over
+		 * another main than G_MAIN currently. */
+		return;
+	}
+	wm_event_add_notifier_intern(wm, win, type, reference);
+}
+
+void WM_event_add_notifier(const rContext *C, unsigned int type, void *reference) {
+	/* XXX: in future, which notifiers to send to other windows? */
+	WM_event_add_notifier_ex(CTX_wm_manager(C), CTX_wm_window(C), type, reference);
 }
 
 /** \} */

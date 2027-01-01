@@ -1351,7 +1351,31 @@ void RNA_property_int_set(PointerRNA *ptr, PropertyRNA *property, int value) {
 	}
 }
 
-void RNA_property_int_set_index(struct PointerRNA *ptr, struct PropertyRNA *property, int index, int value) {
+int RNA_property_int_get_index(PointerRNA *ptr, PropertyRNA *property, int index) {
+	int tmp[RNA_MAX_ARRAY_LENGTH];
+	int length = rna_ensure_property_array_length(ptr, property);
+
+	ROSE_assert(RNA_property_type(property) == PROP_INT);
+	ROSE_assert(RNA_property_array_check(property) != false);
+	ROSE_assert(index >= 0);
+	ROSE_assert(index < length);
+
+	if (length <= RNA_MAX_ARRAY_LENGTH) {
+		RNA_property_int_get_array(ptr, property, tmp);
+		return tmp[index];
+	}
+
+	int *tmparray, value;
+
+	tmparray = MEM_mallocN(sizeof(int) * length, __func__);
+	RNA_property_int_get_array(ptr, property, tmparray);
+	value = tmparray[index];
+	MEM_freeN(tmparray);
+
+	return value;
+}
+
+void RNA_property_int_set_index(PointerRNA *ptr, PropertyRNA *property, int index, int value) {
 	ROSE_assert(RNA_property_type(property) == PROP_INT);
 
 	PropertyRNAorID p;

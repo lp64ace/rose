@@ -1782,6 +1782,12 @@ ROSE_STATIC bool match_region_with_redraws(const ScrArea *area, int regiontype, 
 				return true;
 		}
 	}
+	else if (regiontype == RGN_TYPE_HEADER) {
+		if (spacetype == SPACE_ACTION) {
+			/* The timeline shows the current frame in the header. Other headers don't need to be updated. */
+			return true;
+		}
+	}
 	return false;
 }
 
@@ -1949,6 +1955,8 @@ wmOperatorStatus ED_screen_animation_play(rContext *C, int sync, int mode) {
 	if (ED_screen_animation_playing(CTX_wm_manager(C))) {
 		/* stop playback now */
 		ED_screen_animation_timer(C, 0, 0, 0);
+
+		WM_event_add_notifier(C, NC_SCENE | ND_FRAME, scene);
 	}
 	else {
 		ED_screen_animation_timer(C, screen->redraws_flag, sync, mode);

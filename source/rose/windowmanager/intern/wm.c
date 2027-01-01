@@ -345,6 +345,23 @@ void WM_main(rContext *C) {
 		}
 		poll |= WM_window_timers_process(C, &sleep);
 
+		/**
+		 * This order is strict!
+		 * 
+		 * 1. Operators
+		 * These might update values in the running applications, like RNA properties, etc.
+		 * !This generates notifier events!
+		 * 
+		 * 2. Notifiers
+		 * Trigger all the notifiers so that the windows/areas/regions and rest of the UI can 
+		 * update to the new values imposed by the operators.
+		 * 
+		 * 3. Draw
+		 * Draw the updated viewport and UI with correct values.
+		 * 
+		 * Touch this and I will touch you...!
+		 */
+
 		WM_do_handlers(C);
 		WM_do_notifiers(C);
 		WM_do_draw(C);
@@ -515,6 +532,8 @@ ROSE_INLINE void window_manager_free_data(struct ID *id) {
 	while (!LIB_listbase_is_empty(&wm->windows)) {
 		WM_window_free(wm, (wmWindow *)wm->windows.first);
 	}
+
+	LIB_freelistN(&wm->notifier_queue);
 
 	wmOperator *op;
 	while ((op = LIB_pophead(&wm->runtime->operators))) {

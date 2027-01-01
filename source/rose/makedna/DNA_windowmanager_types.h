@@ -146,9 +146,51 @@ typedef struct WindowManager {
 
 	/** A list of all #wmWindow links that are allocated. */
 	ListBase windows;
+	ListBase notifier_queue;
 
 	WindowManager_Runtime *runtime;
 } WindowManager;
+
+typedef struct wmNotifier {
+	struct wmNotifier *prev, *next;
+
+	const wmWindow *window;
+
+	unsigned int category;
+	unsigned int data;
+	unsigned int subtype;
+	unsigned int action;
+
+	void *reference;
+} wmNotifier;
+
+/* Category type, 256 entries is enough, it can overlap. */
+#define NOTE_CATEGORY 0xFF000000
+/* Data type, 256 entries is enough, it can overlap. */
+#define NOTE_DATA 0x00FF0000
+/* Subtype, 256 entries too. */
+#define NOTE_SUBTYPE 0x0000FF00
+/* Action classification. */
+#define NOTE_ACTION 0x000000FF
+
+/** wmNotifier->category */
+enum {
+	NC_WM = 1 << 24,
+	NC_WINDOW = 2 << 24,
+	NC_SCREEN = 3 << 24,
+	NC_SCENE = 4 << 24,
+};
+
+/** wmNotifier->data */
+enum {
+	/* NC_WM (window-manager). */
+	ND_FILEREAD = 1 << 16,
+	ND_FILESAVE = 2 << 16,
+
+	/* NC_SCENE Scene. */
+	ND_FRAME = 1 << 16,
+	ND_FRAME_RANGE = 2 << 16,
+};
 
 typedef struct wmKeyMapItem {
 	struct wmKeyMapItem *prev, *next;

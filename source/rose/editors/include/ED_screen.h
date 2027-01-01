@@ -18,6 +18,7 @@ struct Scene;
 struct WindowManager;
 struct rContext;
 struct uiBlock;
+struct wmRegionListenerParams;
 struct wmKeyConfig;
 struct wmWindow;
 
@@ -77,6 +78,7 @@ void ED_region_pixelspace(struct ARegion *region);
 void ED_region_clear(struct rContext *C, struct ARegion *region, const int colorid);
 void ED_region_exit(struct rContext *C, struct ARegion *region);
 void ED_region_do_layout(struct rContext *C, struct ARegion *region);
+void ED_region_do_listen(struct wmRegionListenerParams *params);
 void ED_region_do_draw(struct rContext *C, struct ARegion *region);
 void ED_region_panels_do_draw(struct rContext *C, struct ARegion *region);
 
@@ -132,6 +134,7 @@ void ED_area_status_text(struct ScrArea *area, const char *str);
 
 void ED_area_tag_refresh(struct ScrArea *area);
 void ED_area_do_refresh(struct rContext *C, struct ScrArea *area);
+void ED_area_do_listen(struct wmSpaceTypeListenerParams *params);
 
 void ED_area_tag_redraw(struct ScrArea *area);
 void ED_area_tag_redraw_no_rebuild(struct ScrArea *area);

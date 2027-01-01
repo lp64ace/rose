@@ -247,6 +247,15 @@ void WM_OT_save_mainfile(struct wmOperatorType *ot);
 /** \} */
 
 /* -------------------------------------------------------------------- */
+/** \name Notifier
+ * \{ */
+
+void WM_event_add_notifier_ex(struct WindowManager *wm, const struct wmWindow *win, unsigned int type, void *reference);
+void WM_event_add_notifier(const struct rContext *C, unsigned int type, void *reference);
+
+/** \} */
+
+/* -------------------------------------------------------------------- */
 /** \name Operator
  * \{ */
 

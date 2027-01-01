@@ -68,6 +68,8 @@ ROSE_STATIC wmOperatorStatus wm_rose_open_exec(rContext *C, wmOperator *op) {
 		}
 
 		KER_rosefile_read_setup(C, rfd);
+		
+		WM_event_add_notifier(C, NC_WM | ND_FILEREAD, NULL);
 
 		KER_reportf(op->reports, RPT_INFO, "[WM] Loaded \"%s\"", filepath);
 	}

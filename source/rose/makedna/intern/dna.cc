@@ -437,7 +437,24 @@ const ListBase *DNA_sdna_struct_fields(SDNA *sdna, const DNATypeStruct *type) {
 
 const DNATypeStructField *DNA_sdna_struct_field_find(SDNA *sdna, const DNATypeStruct *type, const char *name) {
 	const ListBase *lb = DNA_sdna_struct_fields(sdna, type);
-	
+
+	const size_t dot = rose::StringRefNull(name).find_first_of('.');
+	if (dot != rose::StringRefNull::not_found) {
+		std::string pre = rose::StringRefNull(name).substr(0, dot);
+		std::string post = rose::StringRefNull(name).substr(dot + 1);
+
+		const DNATypeStructField *prefix = DNA_sdna_struct_field_find(sdna, type, pre.c_str());
+		const DNAType *subtype = DNA_sdna_struct_field_type(sdna, type, prefix);
+		if (prefix && DNA_sdna_type_kind(sdna, subtype) == DNA_STRUCT) {
+			const DNATypeStruct *ssubtype = reinterpret_cast<const DNATypeStruct *>(subtype);
+
+			/* Try to find the field in one of the sub structs! */
+			return DNA_sdna_struct_field_find(sdna, ssubtype, post.c_str());
+		}
+
+		return NULL;
+	}
+
 	LISTBASE_FOREACH(DNATypeStructField *, field, lb) {
 		if (STREQ(DNA_sdna_struct_field_identifier(sdna, type, field), name)) {
 			return field;

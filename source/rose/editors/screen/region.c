@@ -309,6 +309,27 @@ void ED_region_do_layout(rContext *C, ARegion *region) {
 	region->flag &= ~RGN_FLAG_LAYOUT;
 }
 
+void ED_region_do_listen(wmRegionListenerParams *params) {
+	ARegion *region = params->region;
+	const wmNotifier *notifier = params->notifier;
+
+	/* generic notes first */
+	switch (notifier->category) {
+		case NC_WM:
+			if (notifier->data == ND_FILEREAD) {
+				ED_region_tag_redraw(region);
+			}
+			break;
+		case NC_WINDOW:
+			ED_region_tag_redraw(region);
+			break;
+	}
+
+	if (region->type && region->type->listener) {
+		region->type->listener(params);
+	}
+}
+
 void ED_region_clear(rContext *C, ARegion *region, const int colorid) {
 	ScrArea *area = CTX_wm_area(C);
 	

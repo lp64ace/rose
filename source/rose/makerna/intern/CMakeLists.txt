@@ -62,6 +62,7 @@ set(IN_SRC
 	rna_pose.c
 	rna_rna.c
 	rna_screen.c
+	rna_scene.c
 	rna_space.c
 	rna_wm.c
 

@@ -996,6 +996,13 @@ void ED_area_do_refresh(rContext *C, ScrArea *area) {
 	area->flag &= ~AREA_FLAG_REFRESH;
 }
 
+void ED_area_do_listen(wmSpaceTypeListenerParams *params) {
+	/* no generic notes? */
+	if (params->area->type && params->area->type->listener) {
+		params->area->type->listener(params);
+	}
+}
+
 void ED_area_tag_redraw(ScrArea *area) {
 	LISTBASE_FOREACH(ARegion *, region, &area->regionbase) {
 		ED_region_tag_redraw(region);

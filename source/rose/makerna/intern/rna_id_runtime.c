@@ -16,6 +16,8 @@
 StructRNA *rna_ID_code_to_rna(short type) {
 	switch (type) {
 		case ID_OB: return &RNA_Object;
+		case ID_SCE: return &RNA_Scene;
+		case ID_SCR: return &RNA_Screen;
 	}
 
 	return &RNA_ID;

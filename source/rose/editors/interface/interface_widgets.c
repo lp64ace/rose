@@ -219,15 +219,6 @@ typedef enum WidgetTypeEnum {
 	UI_WTYPE_MENU_ICON_RADIO,
 } WidgetTypeEnum;
 
-enum {
-	/* Show that holding the button opens a menu. */
-	UI_STATE_TEXT_INPUT = UI_UNDO,
-	UI_STATE_ACTIVE_LEFT = UI_VALUE_CLEAR,
-	UI_STATE_ACTIVE_RIGHT = UI_TEXTEDIT_UPDATE,
-
-	UI_STATE_FLAGS_ALL = (UI_STATE_TEXT_INPUT | UI_STATE_ACTIVE_LEFT | UI_STATE_ACTIVE_RIGHT),
-};
-
 /** \} */
 
 /* -------------------------------------------------------------------- */
@@ -2096,11 +2087,11 @@ static bool draw_emboss(const uiBut *but) {
 
 #define NUM_BUT_PADDING_FACTOR 0.425f
 
-static void widget_numbut_draw(uiWidgetColors *wcol, rcti *rect, const float zoom, int state, int roundboxalign, bool emboss) {
+static void widget_numbut_draw(const uiBut *but, uiWidgetColors *wcol, rcti *rect, const float zoom, const uiWidgetStateInfo *state, int roundboxalign, bool emboss) {
 	const float rad = widget_radius_from_zoom(zoom, wcol);
 	const int handle_width = ROSE_MIN(LIB_rcti_size_x(rect) / 3, LIB_rcti_size_y(rect) * 0.7f);
 
-	if (state & UI_SELECT) {
+	if (state->flag & UI_SELECT) {
 		SWAP(short, wcol->shadetop, wcol->shadedown);
 	}
 
@@ -2115,8 +2106,10 @@ static void widget_numbut_draw(uiWidgetColors *wcol, rcti *rect, const float zoo
 		wtb.draw_outline = false;
 	}
 
+	const bool always_show_number_arrows = true;
+
 	/* decoration */
-	if ((state & UI_ACTIVE) && !(state & UI_STATE_TEXT_INPUT)) {
+	if (((state->flag & UI_HOVER) || always_show_number_arrows) && !state->is_text_input) {
 		uiWidgetColors wcol_zone;
 		WidgetBase wtb_zone;
 		rcti rect_zone;
@@ -2129,7 +2122,10 @@ static void widget_numbut_draw(uiWidgetColors *wcol, rcti *rect, const float zoo
 
 		wcol_zone = *wcol;
 		copy_v3_v3_uchar(wcol_zone.item, wcol->text);
-		if (state & UI_STATE_ACTIVE_LEFT) {
+		if (!(state->flag & UI_HOVER)) {
+			wcol_zone.item[3] = 180;
+		}
+		if (state->draw & UI_BUT_HOVER_LEFT) {
 			widget_active_color(&wcol_zone);
 		}
 
@@ -2149,7 +2145,10 @@ static void widget_numbut_draw(uiWidgetColors *wcol, rcti *rect, const float zoo
 
 		wcol_zone = *wcol;
 		copy_v3_v3_uchar(wcol_zone.item, wcol->text);
-		if (state & UI_STATE_ACTIVE_RIGHT) {
+		if (!(state->flag & UI_HOVER)) {
+			wcol_zone.item[3] = 180;
+		}
+		if (state->draw & UI_BUT_HOVER_RIGHT) {
 			widget_active_color(&wcol_zone);
 		}
 
@@ -2168,7 +2167,10 @@ static void widget_numbut_draw(uiWidgetColors *wcol, rcti *rect, const float zoo
 
 		wcol_zone = *wcol;
 		copy_v3_v3_uchar(wcol_zone.item, wcol->text);
-		if (!(state & (UI_STATE_ACTIVE_LEFT | UI_STATE_ACTIVE_RIGHT))) {
+		if (!(state->flag & UI_HOVER)) {
+			wcol_zone.item[3] = 180;
+		}
+		if (!(state->draw & (UI_BUT_HOVER_LEFT | UI_BUT_HOVER_RIGHT))) {
 			widget_active_color(&wcol_zone);
 		}
 
@@ -2180,14 +2182,16 @@ static void widget_numbut_draw(uiWidgetColors *wcol, rcti *rect, const float zoo
 
 		/* outline */
 		wtb.draw_inner = false;
+		wtb.draw_emboss = draw_emboss(but);
 		widgetbase_draw(&wtb, wcol);
 	}
 	else {
 		/* inner and outline */
+		wtb.draw_emboss = draw_emboss(but);
 		widgetbase_draw(&wtb, wcol);
 	}
 
-	if (!(state & UI_STATE_TEXT_INPUT)) {
+	if (!state->is_text_input) {
 		const float text_padding = NUM_BUT_PADDING_FACTOR * LIB_rcti_size_y(rect);
 
 		rect->xmin += text_padding;
@@ -2195,8 +2199,8 @@ static void widget_numbut_draw(uiWidgetColors *wcol, rcti *rect, const float zoo
 	}
 }
 
-static void widget_numbut(uiWidgetColors *wcol, rcti *rect, int state, int roundboxalign, const float zoom) {
-	widget_numbut_draw(wcol, rect, zoom, state, roundboxalign, false);
+static void widget_numbut(uiBut *but, uiWidgetColors *wcol, rcti *rect, const uiWidgetStateInfo *state, int roundboxalign, const float zoom) {
+	widget_numbut_draw(but, wcol, rect, zoom, state, roundboxalign, false);
 }
 
 static void widget_menubut(uiWidgetColors *wcol, rcti *rect, const uiWidgetStateInfo *state, int roundboxalign, const float zoom) {
@@ -2238,7 +2242,7 @@ static void widget_menubut_embossn(const uiBut *UNUSED(but), uiWidgetColors *wco
  * Draw number buttons still with triangles when field is not embossed
  */
 static void widget_numbut_embossn(const uiBut *but, uiWidgetColors *wcol, rcti *rect, int state, int roundboxalign, const float zoom) {
-	widget_numbut_draw(wcol, rect, zoom, state, roundboxalign, true);
+	widget_numbut_draw(but, wcol, rect, zoom, state, roundboxalign, true);
 }
 
 static void widget_scroll(uiBut *but, uiWidgetColors *wcol, rcti *rect, int state, int UNUSED(roundboxalign), const float UNUSED(zoom)) {
@@ -2298,7 +2302,7 @@ static void widget_scroll(uiBut *but, uiWidgetColors *wcol, rcti *rect, int stat
 	UI_draw_widget_scroll(wcol, rect, &rect1, state);
 }
 
-static void widget_numslider(uiBut *but, uiWidgetColors *wcol, rcti *rect, int state, int roundboxalign, const float zoom) {
+static void widget_numslider(uiBut *but, uiWidgetColors *wcol, rcti *rect, const uiWidgetStateInfo *state, int roundboxalign, const float zoom) {
 	WidgetBase wtb, wtb1;
 	widget_init(&wtb);
 	widget_init(&wtb1);
@@ -2311,7 +2315,7 @@ static void widget_numslider(uiBut *but, uiWidgetColors *wcol, rcti *rect, int s
 	widgetbase_draw(&wtb, wcol);
 
 	/* Draw slider part only when not in text editing. */
-	if (!(state & UI_STATE_TEXT_INPUT)) {
+	if (!state->is_text_input) {
 		int roundboxalign_slider = roundboxalign;
 
 		unsigned char outline[3];
@@ -2319,7 +2323,7 @@ static void widget_numslider(uiBut *but, uiWidgetColors *wcol, rcti *rect, int s
 		copy_v3_v3_uchar(wcol->outline, wcol->item);
 		copy_v3_v3_uchar(wcol->inner, wcol->item);
 
-		if (!(state & UI_SELECT)) {
+		if (!(state->flag & UI_SELECT)) {
 			SWAP(short, wcol->shadetop, wcol->shadedown);
 		}
 
@@ -2383,7 +2387,7 @@ static void widget_numslider(uiBut *but, uiWidgetColors *wcol, rcti *rect, int s
 
 		copy_v3_v3_uchar(wcol->outline, outline);
 
-		if (!(state & UI_SELECT)) {
+		if (!(state->flag & UI_SELECT)) {
 			SWAP(short, wcol->shadetop, wcol->shadedown);
 		}
 	}
@@ -2395,7 +2399,7 @@ static void widget_numslider(uiBut *but, uiWidgetColors *wcol, rcti *rect, int s
 
 	/* Add space at either side of the button so text aligns with number-buttons
 	 * (which have arrow icons). */
-	if (!(state & UI_STATE_TEXT_INPUT)) {
+	if (!state->is_text_input) {
 		const float text_padding = NUM_BUT_PADDING_FACTOR * LIB_rcti_size_y(rect);
 		rect->xmax -= text_padding;
 		rect->xmin += text_padding;
@@ -2569,6 +2573,10 @@ static WidgetType *widget_type(WidgetTypeEnum type) {
 			wt.wcol_theme = &theme->tui.wcol_text;
 			wt.draw = widget_textbut;
 			break;
+		case UI_WTYPE_NUMBER:
+			wt.wcol_theme = &theme->tui.wcol_num;
+			wt.custom = widget_numbut;
+			break;
 		case UI_WTYPE_EXEC:
 			wt.wcol_theme = &theme->tui.wcol_pulldown;
 			wt.custom = widget_roundbut_exec;
@@ -2708,6 +2716,9 @@ void ui_draw_but(const rContext *C, ARegion *region, const uiStyle *style, uiBut
 			} break;
 			case UI_BTYPE_BUT: {
 				wt = widget_type(UI_WTYPE_EXEC);
+			} break;
+			case UI_BTYPE_NUM: {
+				wt = widget_type(UI_WTYPE_NUMBER);
 			} break;
 		}
 	}

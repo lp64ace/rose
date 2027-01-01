@@ -145,6 +145,7 @@ ROSE_INLINE void ui_item_init_from_parent(uiLayout *layout, uiLayout *parent) {
 uiLayout *UI_layout_absolute(uiLayout *parent) {
 	uiLayout *layout = MEM_cnew<uiLayout>("uiLayout");
 	ui_item_init_from_parent(layout, parent);
+	layout->type = ITEM_LAYOUT_ABSOLUTE;
 	UI_block_layout_set_current(layout->root->block, layout);
 	return layout;
 }
@@ -236,6 +237,22 @@ uiBut *UI_layout_separator(struct uiLayout *layout, float factor, int type) {
 	return but;
 }
 
+uiBut *UI_layout_separator_spacer(uiLayout *layout) {
+	uiBlock *block = UI_layout_block(layout);
+	const bool is_popup = ui_block_is_popup_any(block);
+
+	if (is_popup) {
+		return NULL;
+	}
+
+	if (block->direction & UI_DIR_RIGHT) {
+		return NULL;
+	}
+
+	UI_block_layout_set_current(block, layout);
+	return uiDefBut(block, BUTTP1(UI_BTYPE_SEPR_SPACER), "", 0, 0, 0.3f * UI_UNIT_X, UI_UNIT_Y, NULL, 0.0f, 0.0f);
+}
+
 int fontstyle_string_width_with_block_aspect(const uiFontStyle *fs, const char *str, const float aspect) {
 	UI_fontstyle_set(fs);
 	return int(RFT_width(fs->fontid, str, -1) * aspect);
@@ -247,7 +264,7 @@ int fontstyle_string_width_with_block_aspect(const uiFontStyle *fs, const char *
 
 static int ui_layout_vary_direction(uiLayout *layout) {
 	uiLayoutRoot *root = layout->root;
-	return layout->alignment != LAYOUT_ALIGN_EXPAND ? UI_ITEM_VARY_X : UI_ITEM_VARY_Y;
+	return (ELEM(root->type, ITEM_LAYOUT_HEADER) || layout->alignment != LAYOUT_ALIGN_EXPAND) ? UI_ITEM_VARY_X : UI_ITEM_VARY_Y;
 }
 
 static bool ui_layout_variable_size(uiLayout *layout) {
@@ -316,6 +333,11 @@ ROSE_INLINE int ui_text_icon_width_ex(uiLayout *layout, const char *name, int ic
 	return unit_x * 10;
 }
 
+ROSE_INLINE int ui_text_icon_width(uiLayout *layout, const char *name, const int icon) {
+	const uiStyle *style = UI_style_get();
+	return ui_text_icon_width_ex(layout, name, icon, ui_text_pad_default, &style->widget);
+}
+
 uiBut *UI_layout_item_simple(uiLayout *layout, const char *name, int icon, uiButtonTypeWithPointerType type = BUTTP1(UI_BTYPE_LABEL)) {
 	uiBlock *block = UI_layout_block(layout);
 
@@ -350,6 +372,122 @@ uiBut *UI_layout_item_simple(uiLayout *layout, const char *name, int icon, uiBut
 
 uiBut *UI_layout_label(uiLayout *layout, const char *name, int icon) {
 	return UI_layout_item_simple(layout, name, icon);
+}
+
+static void ui_item_rna_size(uiLayout *layout, const char *name, int icon, PointerRNA *ptr, PropertyRNA *prop, int index, int *r_w, int *r_h) {
+	int w = 0, h;
+
+	/* arbitrary extended width by type */
+	const ePropertyType type = RNA_property_type(prop);
+	const ePropertySubType subtype = RNA_property_subtype(prop);
+	const int length = RNA_property_array_length(ptr, prop);
+	const bool is_empty = (name == NULL || name[0] == '\0');
+
+	bool is_checkbox_only = false;
+	if (is_empty) {
+		if (ELEM(type, PROP_STRING, PROP_POINTER)) {
+			name = "non-empty text";
+		}
+		else if (type == PROP_BOOLEAN) {
+			if (icon == ICON_NONE) {
+				/* Exception for check-boxes, they need a little less space to align nicely. */
+				is_checkbox_only = true;
+			}
+			// icon = ICON_DOT;
+		}
+		else if (type == PROP_ENUM) {
+			/* Find the longest enum item name, instead of using a dummy text! */
+			const EnumPropertyItem *item_array;
+			bool free;
+			RNA_property_enum_items(NULL, ptr, prop, &item_array, nullptr, &free);
+
+			for (const EnumPropertyItem *item = item_array; item->identifier; item++) {
+				if (item->identifier[0]) {
+					w = ROSE_MAX(w, ui_text_icon_width(layout, item->name, item->icon));
+				}
+			}
+			if (free) {
+				MEM_freeN((void *)item_array);
+			}
+		}
+	}
+
+	if (!w) {
+		w = ui_text_icon_width(layout, name, icon);
+	}
+	h = UI_UNIT_Y;
+
+	/* increase height for arrays */
+	if (index == -1 && length > 0) {
+		if (is_empty && icon == ICON_NONE) {
+			h = 0;
+		}
+		else {
+			h += length * UI_UNIT_Y;
+		}
+	}
+
+	/* Increase width requirement if in a variable size layout. */
+	if (ui_layout_variable_size(layout)) {
+		if (type == PROP_BOOLEAN && !is_empty) {
+			w += UI_UNIT_X / 5;
+		}
+		else if (is_checkbox_only) {
+			w -= UI_UNIT_X / 4;
+		}
+		else if (type == PROP_ENUM) {
+			w += UI_UNIT_X / 4;
+		}
+		else if (ELEM(type, PROP_FLOAT, PROP_INT)) {
+			w += UI_UNIT_X * 3;
+		}
+	}
+
+	*r_w = w;
+	*r_h = h;
+}
+
+uiBut *UI_layout_property_ex(uiLayout *layout, PointerRNA *ptr, PropertyRNA *property, int index, const char *name, int icon) {
+	uiBlock *block = UI_layout_block(layout);
+
+	UI_block_layout_set_current(block, layout);
+	// UI_block_new_button_group(block, 0);
+
+	const ePropertyType type = RNA_property_type(property);
+	const bool is_array = RNA_property_array_check(property);
+	const int length = (is_array) ? RNA_property_array_length(ptr, property) : 0;
+
+	/* get size */
+	int w, h;
+	ui_item_rna_size(layout, name, icon, ptr, property, index, &w, &h);
+
+	uiBut *but = NULL;
+
+	/* array property */
+	if (index == -1 && is_array) {
+		ROSE_assert_unreachable();
+	}
+	/* property with separate label */
+	else if (ELEM(type, PROP_ENUM, PROP_STRING, PROP_POINTER)) {
+		ROSE_assert_unreachable();
+	}
+	/* single button */
+	else {
+		but = uiDefAutoBut_RNA(block, ptr, property, index, name, icon, 0, 0, w, h);
+	}
+
+	return but;
+}
+
+uiBut *UI_layout_property(uiLayout *layout, PointerRNA *ptr, const char *propname) {
+	PropertyRNA *property = RNA_struct_find_property(ptr, propname);
+
+	if (!property) {
+		fprintf(stderr, "[UI] Failed to add PropertyRNA to uiLayout, property not found: %s.%s\n", RNA_struct_identifier(ptr->type), propname);
+		return NULL;
+	}
+
+	return UI_layout_property_ex(layout, ptr, property, 0, "", ICON_NONE);
 }
 
 ROSE_INLINE int ui_item_fit(const int flex, const int pos, const int all, const int available, const bool is_last, const int alignment) {
@@ -823,6 +961,7 @@ ROSE_STATIC void ui_item_estimate(uiItem *vitem) {
 		break
 
 		switch (item->type) {
+			ESTIMATE(ITEM_LAYOUT_HEADER, ui_item_estimate_row(item));
 			ESTIMATE(ITEM_LAYOUT_ROW, ui_item_estimate_row(item));
 			ESTIMATE(ITEM_LAYOUT_COL, ui_item_estimate_col(item));
 			ESTIMATE(ITEM_LAYOUT_GRID, ui_item_estimate_grid(item));
@@ -992,6 +1131,7 @@ ROSE_STATIC void ui_item_layout(uiItem *vitem) {
 		break
 
 		switch (item->type) {
+			LAYOUT(ITEM_LAYOUT_HEADER, ui_item_layout_row(item));
 			LAYOUT(ITEM_LAYOUT_ROW, ui_item_layout_row(item));
 			LAYOUT(ITEM_LAYOUT_COL, ui_item_layout_col(item));
 			LAYOUT(ITEM_LAYOUT_GRID, ui_item_layout_grid(item));
@@ -1110,9 +1250,7 @@ void template_header(uiLayout *layout, rContext *C) {
 	uiLayout *absolute = UI_layout_absolute(layout);
 	uiBlock *block = UI_layout_block(absolute);
 
-	const int pad = HEADERY - UI_UNIT_Y * 1.1f;
-
-	ED_area_header_switch_button(C, block, pad / 2);
+	ED_area_header_switch_button(C, block, BORDERPADDING);
 }
 
 /** \} */

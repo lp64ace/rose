@@ -15,6 +15,7 @@ extern "C" {
 
 struct ARegion;
 struct ScrAreaMap;
+struct Scene;
 struct Screen;
 struct rContext;
 struct WindowManager;
@@ -25,6 +26,13 @@ struct wmKeyConfig;
  * \{ */
 
 struct SpaceLink;
+
+typedef struct wmSpaceTypeListenerParams {
+	struct wmWindow *window;
+	struct ScrArea *area;
+	const struct wmNotifier *notifier;
+	const struct Scene *scene;
+} wmSpaceTypeListenerParams;
 
 typedef struct SpaceType {
 	struct SpaceType *prev, *next;
@@ -40,6 +48,8 @@ typedef struct SpaceType {
 
 	void (*init)(struct WindowManager *wm, struct ScrArea *area);
 	void (*exit)(struct WindowManager *wm, struct ScrArea *area);
+	/** Listeners can react to bContext changes. */
+	void (*listener)(const wmSpaceTypeListenerParams *params);
 
 	/** Refresh context, called after file-reads, #ED_area_tag_refresh(). */
 	void (*refresh)(const struct rContext *C, struct ScrArea *area);
@@ -73,6 +83,15 @@ struct SpaceType *KER_spacetype_from_id(int spaceid);
 /** \name ARegionType
  * \{ */
 
+typedef struct wmRegionListenerParams {
+	struct wmWindow *window;
+	/** Can be NULL when the region is not part of an area. */
+	struct ScrArea *area;
+	struct ARegion *region;
+	const struct wmNotifier *notifier;
+	const struct Scene *scene;
+} wmRegionListenerParams;
+
 typedef struct ARegionType {
 	struct ARegionType *prev, *next;
 
@@ -89,6 +108,9 @@ typedef struct ARegionType {
 	void (*layout)(struct rContext *C, struct ARegion *region);
 	void (*draw)(struct rContext *C, struct ARegion *region);
 	void (*cursor)(struct wmWindow *window, struct ScrArea *area, struct ARegion *region);
+
+	/** Contextual changes should be handled here. */
+	void (*listener)(const struct wmRegionListenerParams *params);
 
 	/** Add default items to WM keymap. */
 	void (*keymap)(struct wmKeyConfig *keyconf);

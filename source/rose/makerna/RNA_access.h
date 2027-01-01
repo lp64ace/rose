@@ -144,6 +144,7 @@ void RNA_boolean_set(struct PointerRNA *ptr, const char *name, bool value);
 
 int RNA_property_int_get(struct PointerRNA *ptr, struct PropertyRNA *property);
 void RNA_property_int_set(struct PointerRNA *ptr, struct PropertyRNA *property, int value);
+int RNA_property_int_get_index(struct PointerRNA *ptr, struct PropertyRNA *property, int index);
 void RNA_property_int_set_index(struct PointerRNA *ptr, struct PropertyRNA *property, int index, int value);
 void RNA_property_int_get_array(struct PointerRNA *ptr, struct PropertyRNA *property, int *r_value);
 void RNA_property_int_set_array(struct PointerRNA *ptr, struct PropertyRNA *property, const int *i_value);

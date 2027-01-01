@@ -560,9 +560,44 @@ ROSE_STATIC uiBut *ui_def_but_rna_propname(uiBlock *block, int type, const char 
 	return but;
 }
 
+uiBut *uiDefButEx_RNA(uiBlock *block, int type, const char *str, int x, int y, int width, int height, PointerRNA *ptr, PropertyRNA *property, int index, float min, float max) {
+	uiBut *but = ui_def_but_rna(block, type, str, x, y, width, height, ptr, property, index, min, max);
+	ui_but_update(but, false);
+	return but;
+}
+
 uiBut *uiDefBut_RNA(uiBlock *block, int type, const char *str, int x, int y, int width, int height, PointerRNA *ptr, const char *propname, int index, float min, float max) {
 	uiBut *but = ui_def_but_rna_propname(block, type, str, x, y, width, height, ptr, propname, index, min, max);
 	ui_but_update(but, false);
+	return but;
+}
+
+uiBut *uiDefAutoBut_RNA(uiBlock *block, PointerRNA *ptr, PropertyRNA *property, int index, const char *name, int icon, int x, int y, int width, int height) {
+	uiBut *but;
+
+	switch (RNA_property_type(property)) {
+		case PROP_INT:
+		case PROP_FLOAT: {
+			if (RNA_property_array_check(property) && index == -1) {
+				if (ELEM(RNA_property_subtype(property), PROP_COLOR)) {
+					// but = uiDefButEx_RNA(block, UI_BTYPE_COLOR, name, x, y, width, height, ptr, property, -1, 0, 0);
+				}
+				else {
+					return NULL;
+				}
+			}
+			else {
+				const int button_type = UI_BTYPE_NUM;
+				// ROSE_assert(ELEM(button_type, UI_BTYPE_NUM, UI_BTYPE_NUM_SLIDER));
+
+				but = uiDefButEx_RNA(block, button_type, name, x, y, width, height, ptr, property, index, 0, 0);
+			}
+		} break;
+		default: {
+			but = NULL;
+		} break;
+	}
+
 	return but;
 }
 
@@ -814,6 +849,37 @@ uiBut *ui_context_find_active_but(const rContext *C) {
 	return ui_context_find_active_but_ex(CTX_wm_region(C));
 }
 
+ROSE_INLINE bool ui_but_is_interactive_ex(const uiBut *but, const bool labeledit, const bool for_tooltip) {
+	/* NOTE: #UI_BTYPE_LABEL is included for highlights, this allows drags. */
+	if (ELEM(but->type, UI_BTYPE_LABEL)) {
+		if (for_tooltip) {
+			/* It's important labels are considered interactive for the purpose of showing tooltip. */
+			if (!ui_but_drag_is_draggable(but)) {
+				return false;
+			}
+		}
+		else {
+			if (!ui_but_drag_is_draggable(but)) {
+				return false;
+			}
+		}
+	}
+
+	if (ELEM(but->type, UI_BTYPE_SEPR, UI_BTYPE_SEPR_LINE)) {
+		return false;
+	}
+	if (but->flag & UI_HIDDEN) {
+		return false;
+	}
+	if (but->flag & UI_SCROLLED) {
+		return false;
+	}
+	if ((but->type == UI_BTYPE_TEXT) && ELEM(but->emboss, UI_EMBOSS_NONE, UI_EMBOSS_NONE_OR_STATUS) && !labeledit) {
+		return false;
+	}
+	return true;
+}
+
 uiBut *ui_but_find_mouse_over_ex(const ARegion *region, const int xy[2]) {
 	LISTBASE_FOREACH(uiBlock *, block, &region->uiblocks) {
 		float x = xy[0], y = xy[1];
@@ -822,8 +888,10 @@ uiBut *ui_but_find_mouse_over_ex(const ARegion *region, const int xy[2]) {
 			if (but->flag & UI_DISABLED || ELEM(but->type, UI_BTYPE_SEPR)) {
 				continue;
 			}
-			if (ui_but_contains_pt(but, x, y)) {
-				return but;
+			if (ui_but_is_interactive_ex(but, true, false)) {
+				if (ui_but_contains_pt(but, x, y)) {
+					return but;
+				}
 			}
 		}
 	}
@@ -917,6 +985,14 @@ static void ui_get_but_string_unit(uiBut *but, char *str, int str_maxncpy, doubl
  * to display for float values. Note that the UI_FLOAT_VALUE_DISPLAY_*
  * defines that follow depend on this. */
 #define UI_PRECISION_FLOAT_MAX 6
+
+/* Values exceeding this range are displayed as "inf" / "-inf".
+ * This range is almost FLT_MAX to -FLT_MAX, but each is truncated
+ * to our display precision, set by UI_PRECISION_FLOAT_MAX. Each
+ * is approximately `FLT_MAX / 1.000001` but that calculation does
+ * not give us the explicit zeros needed for this exact range. */
+#define UI_FLOAT_VALUE_DISPLAY_MAX 3.402820000e+38F
+#define UI_FLOAT_VALUE_DISPLAY_MIN -3.402820000e+38F
 
 int ui_calc_float_precision(int precision, double value) {
 	static const double pow10_neg[UI_PRECISION_FLOAT_MAX + 1] = {1e0, 1e-1, 1e-2, 1e-3, 1e-4, 1e-5, 1e-6};
@@ -1166,6 +1242,14 @@ void ui_but_value_get(uiBut *but, double *r_value) {
 		ROSE_assert(but->rna_index != -1);
 
 		switch (RNA_property_type(property)) {
+			case PROP_INT: {
+				if (RNA_property_array_check(property)) {
+					value = RNA_property_int_get_index(&but->rna_pointer, property, but->rna_index);
+				}
+				else {
+					value = RNA_property_int_get(&but->rna_pointer, property);
+				}
+			} break;
 			case PROP_FLOAT: {
 				if (RNA_property_array_check(property)) {
 					value = RNA_property_float_get_index(&but->rna_pointer, property, but->rna_index);
@@ -1205,12 +1289,62 @@ PropertyScaleType ui_but_scale_type(const uiBut *but) {
 	return PROP_SCALE_LINEAR;
 }
 
+static void ui_but_build_drawstr_float(uiBut *but, double value) {
+	ePropertySubType subtype = PROP_NONE;
+	if (but->rna_property) {
+		subtype = RNA_property_subtype(but->rna_property);
+	}
+
+	/* Change negative zero to regular zero, without altering anything else. */
+	value += +0.0f;
+
+	if (value >= (double)UI_FLOAT_VALUE_DISPLAY_MAX) {
+		LIB_strnformat(but->drawstr, ARRAY_SIZE(but->drawstr), "%sinf", but->str);
+	}
+	else if (value <= (double)UI_FLOAT_VALUE_DISPLAY_MIN) {
+		LIB_strnformat(but->drawstr, ARRAY_SIZE(but->drawstr), "%s-inf", but->str);
+	}
+	else if (ELEM(subtype, PROP_PIXEL)) {
+		const int prec = ui_but_calc_float_precision(but, value);
+		LIB_strnformat(but->drawstr, ARRAY_SIZE(but->drawstr), "%s%.*lf", but->str, prec, value);
+	}
+	else if (subtype == PROP_FACTOR) {
+		const int precision = ui_but_calc_float_precision(but, value);
+
+		LIB_strnformat(but->drawstr, ARRAY_SIZE(but->drawstr), "%s%.*lf", but->str, precision, value);
+	}
+	else if (ui_but_is_unit(but)) {
+		char new_str[UI_MAX_DRAW_STR];
+		ui_get_but_string_unit(but, new_str, sizeof(new_str), value, true, -1);
+		LIB_strnformat(but->drawstr, ARRAY_SIZE(but->drawstr), "%s%s", but->str, new_str);
+	}
+	else {
+		const int prec = ui_but_calc_float_precision(but, value);
+		LIB_strnformat(but->drawstr, ARRAY_SIZE(but->drawstr), "%s%.*lf", but->str, prec, value);
+	}
+}
+
+static void ui_but_build_drawstr_int(uiBut *but, int value) {
+	ePropertySubType subtype = PROP_NONE;
+	if (but->rna_property) {
+		subtype = RNA_property_subtype(but->rna_property);
+	}
+
+	LIB_strnformat(but->drawstr, ARRAY_SIZE(but->drawstr), "%s%d", but->str, value);
+
+	if (ELEM(subtype, PROP_PIXEL)) {
+		LIB_strnformat(but->drawstr, ARRAY_SIZE(but->drawstr), "%spx", but->drawstr);
+	}
+}
+
 void ui_but_update(uiBut *but, bool validate) {
 	double value = UI_BUT_VALUE_UNSET;
 
 	ui_but_update_select_flag(but, &value);
 
+	/* test for min and max, icon sliders, etc */
 	switch (but->type) {
+		case UI_BTYPE_NUM:
 		case UI_BTYPE_SCROLL: {
 			if (validate) {
 				UI_GET_BUT_VALUE_INIT(but, value);
@@ -1243,6 +1377,18 @@ void ui_but_update(uiBut *but, bool validate) {
 					}
 				}
 				LIB_strcpy(but->drawstr, sizeof(but->drawstr), but->str);
+			}
+		} break;
+		case UI_BTYPE_NUM: {
+			if (ui_but_is_editing(but)) {
+				break;
+			}
+			UI_GET_BUT_VALUE_INIT(but, value);
+			if (ui_but_is_float(but)) {
+				ui_but_build_drawstr_float(but, value);
+			}
+			else {
+				ui_but_build_drawstr_int(but, (int)value);
 			}
 		} break;
 		case UI_BTYPE_LABEL: {

@@ -537,7 +537,11 @@ enum {
 	 */
 	UI_BUT_GRID = 1 << 25,
 	UI_BUT_ROW = 1 << 26,
-	UI_BUT_INDETERMINATE = 1 << 27,
+	/** Mouse is hovering left part of number button */
+	UI_BUT_HOVER_LEFT = 1 << 27,
+	/** Mouse is hovering right part of number button */
+	UI_BUT_HOVER_RIGHT = 1 << 28,
+	UI_BUT_INDETERMINATE = 1 << 29,
 };
 
 #define DRAW_FLAG(draw) ((draw) & 0xffff0000)
@@ -610,6 +614,7 @@ typedef struct uiButtonTypeWithPointerType {
 #endif
 
 struct uiBut *uiDefBut_RNA(struct uiBlock *block, int type, const char *str, int x, int y, int width, int height, PointerRNA *ptr, const char *propname, int index, float min, float max);
+struct uiBut *uiDefAutoBut_RNA(struct uiBlock *block, struct PointerRNA *ptr, struct PropertyRNA *property, int index, const char *name, int icon, int x, int y, int width, int height);
 struct uiBut *uiDefBut(struct uiBlock *block, struct uiButtonTypeWithPointerType descr, const char *str, int x, int y, int width, int height, void *pointer, float min, float max);
 struct uiBut *uiDefMenuBut(struct uiBlock *block, uiMenuCreateFunc func, void *arg, const char *str, int x, int y, int width, int height);
 struct uiBut *uiDefIconTextMenuBut(struct uiBlock *block, uiMenuCreateFunc func, void *arg, int icon, const char *str, int x, int y, int width, int height);
@@ -638,6 +643,8 @@ typedef struct uiLayout uiLayout;
 /** #uiItem->item */
 enum {
 	ITEM_BUTTON = 1,
+	ITEM_LAYOUT_ABSOLUTE,
+	ITEM_LAYOUT_HEADER,
 	ITEM_LAYOUT_ROW,
 	ITEM_LAYOUT_COL,
 	ITEM_LAYOUT_GRID,
@@ -668,7 +675,9 @@ void UI_block_layout_set_current(struct uiBlock *block, struct uiLayout *layout)
 void UI_block_layout_free(struct uiBlock *block);
 
 struct uiBut *UI_layout_separator(struct uiLayout *layout, float factor, int type);
+struct uiBut *UI_layout_separator_spacer(struct uiLayout *layout);
 struct uiBut *UI_layout_label(struct uiLayout *layout, const char *name, int icon);
+struct uiBut *UI_layout_property(struct uiLayout *layout, struct PointerRNA *ptr, const char *propname);
 
 void UI_layout_scale_x_set(struct uiLayout *layout, float scale);
 void UI_layout_scale_y_set(struct uiLayout *layout, float scale);

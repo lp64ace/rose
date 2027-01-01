@@ -32,6 +32,7 @@ RNAProcessItem RNAItems[] = {
 	{.filename = "rna_ob.c", .define = RNA_def_Object},
 	{.filename = "rna_pose.c", .define = RNA_def_Pose},
 	{.filename = "rna_screen.c", .define = RNA_def_screen},
+	{.filename = "rna_scene.c", .define = RNA_def_scene},
 	{.filename = "rna_space.c", .define = RNA_def_space},
 	{.filename = "rna_wm.c", .define = RNA_def_wm},
 };
@@ -533,10 +534,10 @@ ROSE_INLINE void rna_clamp_value(FILE *f, PropertyRNA *prop, int array) {
 
 		if (iprop->hardmin != INT_MIN || iprop->hardmax != INT_MAX || iprop->range) {
 			if (array) {
-				fprintf(f, "std::clamp(values[i], ");
+				fprintf(f, "clampf(values[i], ");
 			}
 			else {
-				fprintf(f, "std::clamp(value, ");
+				fprintf(f, "clampf(value, ");
 			}
 			if (iprop->range) {
 				fprintf(f, "prop_clamp_min, prop_clamp_max);\n");
@@ -555,10 +556,10 @@ ROSE_INLINE void rna_clamp_value(FILE *f, PropertyRNA *prop, int array) {
 
 		if (fprop->hardmin != -FLT_MAX || fprop->hardmax != FLT_MAX || fprop->range) {
 			if (array) {
-				fprintf(f, "std::clamp(values[i], ");
+				fprintf(f, "clampf(values[i], ");
 			}
 			else {
-				fprintf(f, "std::clamp(value, ");
+				fprintf(f, "clampf(value, ");
 			}
 			if (fprop->range) {
 				fprintf(f, "prop_clamp_min, prop_clamp_max);\n");
@@ -1645,6 +1646,7 @@ ROSE_INLINE void rna_generate(RoseRNA *rna, FILE *fpout, const char *filename) {
 	fprintf(fpout, "#include \"DNA_include_all.h\"\n");
 	fprintf(fpout, "\n");
 	fprintf(fpout, "#include \"LIB_listbase.h\"\n");
+	fprintf(fpout, "#include \"LIB_math_base.h\"\n");
 	fprintf(fpout, "#include \"LIB_string.h\"\n");
 	fprintf(fpout, "#include \"LIB_utildefines.h\"\n");
 	fprintf(fpout, "\n");

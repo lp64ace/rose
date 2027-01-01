@@ -595,7 +595,7 @@ unsigned long long RT_parser_offsetof(RTCParser *P, const RTType *type, const RT
 		}
 	}
 
-	return offset;
+	return -1;
 }
 
 const RTNode *RT_parser_conditional(RTCParser *P, RTToken **rest, RTToken *token);
